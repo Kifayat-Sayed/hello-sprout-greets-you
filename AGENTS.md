@@ -28,3 +28,5 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+Keep the chapter metadata in `src/routes/index.tsx`, its interactive shell in `src/components/experience-shell.tsx`, and imported scene documents in `public/scenes/`, so inactive WebGL scenes unload when visitors change chapters.
