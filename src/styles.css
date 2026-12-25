@@ -771,7 +771,7 @@ button:focus-visible {
   left: 0;
   display: grid;
   grid-template-areas:
-    "brand actions"
+    "brand sound"
     "chapter chapter"
     "progress progress";
   grid-template-columns: minmax(0, 1fr) auto;
@@ -834,6 +834,7 @@ button:focus-visible {
 }
 
 .story-audio-toggle {
+  grid-area: sound;
   display: inline-flex;
   min-width: 42px;
   min-height: 40px;
@@ -854,39 +855,6 @@ button:focus-visible {
 .story-audio-toggle svg {
   width: 17px;
   height: 17px;
-}
-
-.story-header-actions {
-  grid-area: actions;
-  display: inline-flex;
-  align-items: center;
-  justify-self: end;
-  gap: 8px;
-  pointer-events: auto;
-}
-
-.story-fullscreen-toggle {
-  display: inline-grid;
-  width: 40px;
-  height: 40px;
-  place-items: center;
-  border: 1px solid var(--story-glass-line);
-  border-radius: 999px;
-  background: var(--story-glass);
-  color: var(--universe-cream);
-  cursor: pointer;
-  backdrop-filter: blur(12px);
-  transition: border-color 220ms ease, background 220ms ease;
-}
-
-.story-fullscreen-toggle svg {
-  width: 16px;
-  height: 16px;
-}
-
-.story-fullscreen-toggle:hover {
-  border-color: color-mix(in oklch, var(--universe-cream) 76%, transparent);
-  background: oklch(0.98 0.012 80 / 0.2);
 }
 
 .story-audio-toggle span {
@@ -1006,11 +974,6 @@ button:focus-visible {
 .story-letter-next:focus-visible,
 .story-rabbit-invitation button:focus-visible,
 .story-audio-toggle:focus-visible {
-  outline: 2px solid var(--universe-blush);
-  outline-offset: 4px;
-}
-
-.story-fullscreen-toggle:focus-visible {
   outline: 2px solid var(--universe-blush);
   outline-offset: 4px;
 }
@@ -1297,49 +1260,6 @@ button:focus-visible {
   animation: story-petal-rise 1100ms ease-in both;
 }
 
-.story-final-signature {
-  position: absolute;
-  z-index: 6;
-  right: 16px;
-  bottom: clamp(42px, 7vh, 86px);
-  left: 16px;
-  width: min(var(--final-max-width, 650px), calc(100% - 32px));
-  margin-inline: auto;
-  color: var(--universe-cream);
-  pointer-events: none;
-  text-align: var(--final-alignment, center);
-  text-shadow: 0 2px 22px oklch(0.03 0.02 300 / 0.8);
-}
-
-.story-final-title {
-  margin: 0 0 9px;
-  color: color-mix(in oklch, var(--story-gold) 80%, var(--universe-cream));
-  font-family: var(--font-display);
-  font-size: clamp(30px, 4vw, 44px);
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  line-height: 1.1;
-  animation: story-final-rise calc(var(--final-reveal-duration, 2200ms) * 0.44)
-    cubic-bezier(0.2, 0.7, 0.15, 1) both;
-}
-
-.story-final-message {
-  max-width: var(--final-max-width, 650px);
-  margin: 0 auto;
-  color: color-mix(in oklch, var(--universe-cream) 88%, transparent);
-  font-family: var(--font-body);
-  font-size: clamp(13px, 1.3vw, 16px);
-  line-height: 1.75;
-  white-space: pre-line;
-  animation: story-final-rise calc(var(--final-reveal-duration, 2200ms) * 0.58)
-    cubic-bezier(0.2, 0.7, 0.15, 1) var(--final-message-delay, 900ms) both;
-}
-
-@keyframes story-final-rise {
-  from { opacity: 0; transform: translateY(11px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
 .story-letter-backdrop--letter-closing .story-letter-paper {
   pointer-events: none;
 }
@@ -1438,11 +1358,6 @@ button:focus-visible {
     padding: 0 10px;
   }
 
-  .story-fullscreen-toggle {
-    width: 38px;
-    height: 38px;
-  }
-
   .story-audio-toggle span {
     display: none;
   }
@@ -1497,23 +1412,6 @@ button:focus-visible {
   .story-letter-next {
     min-height: 46px;
   }
-
-  .story-final-signature {
-    right: 12px;
-    bottom: clamp(30px, 5vh, 54px);
-    left: 12px;
-    width: calc(100% - 24px);
-  }
-
-  .story-final-title {
-    margin-bottom: 7px;
-    font-size: clamp(28px, 8vw, 37px);
-  }
-
-  .story-final-message {
-    font-size: 13px;
-    line-height: 1.6;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1529,8 +1427,6 @@ button:focus-visible {
   .story-letter-copy.is-visible h2,
   .story-letter-copy.is-visible p,
   .story-letter-next,
-  .story-final-title,
-  .story-final-message,
   .story-petal-trail span {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;

@@ -13,7 +13,7 @@ describe("guided story shell", () => {
       "code-sakura",
     );
     expect(screen.getByTitle("Code Sakura")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Enter the Experience" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Begin the story" })).toBeVisible();
     expect(screen.queryByRole("button", { name: /chapters/i })).toBeNull();
   });
 

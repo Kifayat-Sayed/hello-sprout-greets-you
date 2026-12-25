@@ -6,14 +6,6 @@ import { PATH, heightAt } from '../world/terrain'
 import { useValley, live } from '../store'
 import { windUniforms } from '../shaders/wind'
 import { SPECIES } from '../flowers/geometry'
-import {
-  hasStableStoryRabbitInteraction,
-  isStoryRabbitFaceToFace,
-  smoothStoryDirection,
-  storyRabbitGuideOpacity,
-  STORY_RABBIT_DIRECTION_SMOOTHING,
-  STORY_RABBIT_TAP_RADIUS,
-} from '../creatures/storyRabbit'
 
 const damp = THREE.MathUtils.damp
 const STORY_MODE = new URLSearchParams(window.location.search).get('story') === '1'
@@ -35,11 +27,7 @@ export default function CameraDirector() {
     lastInput: 0, drag: null, moved: 0, pointerT: 0, cx: 0, cy: 0, cxS: 0, cyS: 0,
     pos: new THREE.Vector3(), look: new THREE.Vector3(), focusPos: new THREE.Vector3(), focusLook: new THREE.Vector3(),
   }), [])
-  const tmp = useMemo(() => ({
-    a: new THREE.Vector3(), b: new THREE.Vector3(), ray: new THREE.Raycaster(), ndc: new THREE.Vector2(), q: new THREE.Vector3(),
-    forward: new THREE.Vector3(), toRabbit: new THREE.Vector3(), rabbitForward: new THREE.Vector3(), toVisitor: new THREE.Vector3(),
-    cameraLocal: new THREE.Vector3(), inverseCamera: new THREE.Quaternion(), rabbitScreen: new THREE.Vector3(),
-  }), [])
+  const tmp = useMemo(() => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), ray: new THREE.Raycaster(), ndc: new THREE.Vector2(), q: new THREE.Vector3() }), [])
   const fTween = useRef()
 
   // intro flight
@@ -129,7 +117,6 @@ export default function CameraDirector() {
       s.drag = null
       el.style.cursor = 'grab'
       if (!wasClick || s.intro < 0.98) return
-      if (STORY_MODE && live.rabbitNear && tapRabbit(e)) return
       const h = nearestFlower(pointerToRay(e))
       if (h) {
         const sp = SPECIES[h.type]
@@ -137,7 +124,7 @@ export default function CameraDirector() {
       } else leaveFocus()
     }
     const onKey = (e) => {
-      if (STORY_MODE && e.code === 'KeyE' && live.rabbitGuide.ready) {
+      if (STORY_MODE && (e.key === 'e' || e.key === 'E') && live.rabbitNear) {
         e.preventDefault()
         window.parent.postMessage({ type: 'story:rabbit-interact' }, window.location.origin)
         return
@@ -166,21 +153,6 @@ export default function CameraDirector() {
         if (perp < tol && along < bd) { bd = along; best = h }
       }
       return best
-    }
-    const tapRabbit = (event) => {
-      if (!live.storyRabbit.available || !live.rabbitGuide.ready) return false
-      const rect = el.getBoundingClientRect()
-      tmp.rabbitScreen
-        .set(live.storyRabbit.x, live.storyRabbit.y, live.storyRabbit.z)
-        .project(camera)
-      if (tmp.rabbitScreen.z < -1 || tmp.rabbitScreen.z > 1) return false
-      const targetX = rect.left + ((tmp.rabbitScreen.x + 1) / 2) * rect.width
-      const targetY = rect.top + ((1 - tmp.rabbitScreen.y) / 2) * rect.height
-      if (Math.hypot(event.clientX - targetX, event.clientY - targetY) > STORY_RABBIT_TAP_RADIUS) {
-        return false
-      }
-      window.parent.postMessage({ type: 'story:rabbit-interact' }, window.location.origin)
-      return true
     }
     el.style.cursor = 'grab'
     window.addEventListener('wheel', onWheel, { passive: false })
@@ -240,77 +212,6 @@ export default function CameraDirector() {
     }
     camera.position.copy(s.pos)
     camera.lookAt(s.look)
-    camera.updateMatrixWorld()
-
-    if (STORY_MODE) {
-      const rabbit = live.storyRabbit
-      const guide = live.rabbitGuide
-
-      if (rabbit.available) {
-        tmp.toRabbit.set(
-          rabbit.x - camera.position.x,
-          rabbit.y - camera.position.y,
-          rabbit.z - camera.position.z,
-        )
-        const distance = tmp.toRabbit.length()
-        tmp.toRabbit.normalize()
-        camera.getWorldDirection(tmp.forward)
-        const cameraFacingDot = tmp.forward.dot(tmp.toRabbit)
-
-        tmp.rabbitForward.set(Math.sin(rabbit.yaw), 0, Math.cos(rabbit.yaw))
-        tmp.toVisitor.set(camera.position.x - rabbit.x, 0, camera.position.z - rabbit.z).normalize()
-        const rabbitFacingDot = tmp.rabbitForward.dot(tmp.toVisitor)
-
-        tmp.cameraLocal
-          .set(
-            rabbit.x - camera.position.x,
-            rabbit.y - camera.position.y,
-            rabbit.z - camera.position.z,
-          )
-          .applyQuaternion(tmp.inverseCamera.copy(camera.quaternion).invert())
-        const targetAngle = Math.atan2(tmp.cameraLocal.x, -tmp.cameraLocal.z)
-        guide.angle = smoothStoryDirection(
-          guide.angle,
-          targetAngle,
-          1 - Math.exp(-STORY_RABBIT_DIRECTION_SMOOTHING * dt),
-        )
-        guide.distance = distance
-        guide.opacity = storyRabbitGuideOpacity(distance)
-        guide.active = guide.opacity > 0
-
-        tmp.rabbitScreen.set(rabbit.x, rabbit.y, rabbit.z).project(camera)
-        const rabbitVisible =
-          cameraFacingDot > 0 &&
-          tmp.rabbitScreen.z >= -1 &&
-          tmp.rabbitScreen.z <= 1 &&
-          Math.abs(tmp.rabbitScreen.x) <= 0.96 &&
-          Math.abs(tmp.rabbitScreen.y) <= 0.96
-        const faceToFace = isStoryRabbitFaceToFace({
-          distance,
-          cameraFacingDot,
-          rabbitFacingDot,
-          visible: rabbitVisible,
-          behaviour: rabbit.behaviour,
-        })
-        guide.stableSeconds = faceToFace ? guide.stableSeconds + dt : 0
-        guide.ready = hasStableStoryRabbitInteraction(faceToFace, guide.stableSeconds)
-      } else {
-        guide.distance = Infinity
-        guide.opacity = 0
-        guide.active = false
-        guide.ready = false
-        guide.stableSeconds = 0
-      }
-
-      if (guide.ready !== live.rabbitNear && window.parent !== window) {
-        live.rabbitNear = guide.ready
-        window.parent.postMessage(
-          { type: guide.ready ? 'story:rabbit-ready' : 'story:rabbit-not-ready' },
-          window.location.origin,
-        )
-      }
-    }
-
     if (Math.abs(useValley.getState().scrolled - s.p) > 0.01) useValley.getState().set({ scrolled: s.p })
   })
   return null

@@ -16,7 +16,7 @@ describe("supplied story soundtrack", () => {
     expect(audio).toHaveAttribute("src", EXPERIENCE_AUDIO.src);
     expect(EXPERIENCE_AUDIO.src).toContain("chalo-door-kahin-lyrics.mp3");
     expect(audio).toHaveAttribute("loop");
-    fireEvent.click(screen.getByRole("button", { name: "Enter the Experience" }));
+    fireEvent.click(screen.getByRole("button", { name: "Begin the story" }));
     expect(play).not.toHaveBeenCalled();
 
     const send = async (title: string, type: string) => {
@@ -33,8 +33,8 @@ describe("supplied story soundtrack", () => {
     expect(play).not.toHaveBeenCalled();
     await send("Her Garden", "story:garden-ready");
     expect(play).toHaveBeenCalledTimes(1);
-    await send("Her Garden", "story:rabbit-ready");
-    fireEvent.click(screen.getByRole("button", { name: "Press E or tap the rabbit" }));
+    await send("Her Garden", "story:rabbit-near");
+    fireEvent.click(screen.getByRole("button", { name: "Press E or tap to discover it" }));
     expect(screen.getByTestId("experience-app")).toHaveAttribute("data-state", "letter-opening");
     expect(container.querySelector("audio")).toBe(audio);
     expect(play).toHaveBeenCalledTimes(1);

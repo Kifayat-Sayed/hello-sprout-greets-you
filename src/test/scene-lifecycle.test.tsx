@@ -20,7 +20,7 @@ describe("scene lifecycle", () => {
     const audio = container.querySelector("audio");
     expect(audio).not.toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Enter the Experience" }));
+    fireEvent.click(screen.getByRole("button", { name: "Begin the story" }));
     const sakura = container.querySelector<HTMLIFrameElement>(
       'iframe[aria-label="Code Sakura"]',
     );
@@ -82,7 +82,7 @@ describe("scene lifecycle", () => {
   it("retires an outgoing scene if the browser omits the transition-end event", () => {
     vi.useFakeTimers();
     const { container } = render(<ExperienceShell chapters={STORY_CHAPTERS} />);
-    fireEvent.click(screen.getByRole("button", { name: "Enter the Experience" }));
+    fireEvent.click(screen.getByRole("button", { name: "Begin the story" }));
 
     const sakura = container.querySelector<HTMLIFrameElement>(
       'iframe[aria-label="Code Sakura"]',
