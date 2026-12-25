@@ -281,7 +281,15 @@ function setTime(t) {
 }
 
 // ------------------------------------------------------------------ play --
-let t = 0, last = performance.now(), paused = false, completionSent = false;
+let t = 0, last = performance.now(), paused = STORY_MODE, completionSent = false;
+window.addEventListener('message', event => {
+  if (event.source !== window.parent || event.origin !== window.location.origin || event.data?.type !== 'story:start' || !paused) return;
+  paused = false;
+  last = performance.now();
+});
+if (STORY_MODE && window.parent !== window) {
+  window.parent.postMessage({ type: 'story:sakura-ready' }, window.location.origin);
+}
 addEventListener('keydown', e => {
   if (e.code === 'Space') { paused = !paused; e.preventDefault(); }
   if (e.key === 'r' || e.key === 'R') { t = 0; manual = false; controls.enabled = true; completionSent = false; }

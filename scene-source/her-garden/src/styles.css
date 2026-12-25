@@ -37,6 +37,37 @@ canvas { display: block; touch-action: none; }
 .dot { position: absolute; left: 50%; top: 6px; width: 4px; height: 7px; margin-left: -2px; border-radius: 2px; background: #fff; animation: wheel 2s ease-in-out infinite; }
 @keyframes wheel { 0% { opacity: 0; transform: translateY(0); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(12px); } }
 
+.rabbit-guide {
+  position: absolute;
+  top: 53%;
+  right: clamp(18px, 3.5vw, 46px);
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  width: 92px;
+  color: rgba(255, 250, 239, 0.88);
+  opacity: 0;
+  text-shadow: 0 2px 14px rgba(24, 34, 24, 0.72);
+  transform: translateY(-50%);
+  transition: opacity 240ms ease;
+  pointer-events: none;
+}
+.rabbit-guide-arrow {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid rgba(255, 247, 225, 0.46);
+  border-radius: 50%;
+  background: rgba(255, 244, 211, 0.1);
+  box-shadow: 0 0 24px rgba(255, 218, 154, 0.16), inset 0 0 16px rgba(255, 247, 225, 0.08);
+  backdrop-filter: blur(7px);
+  animation: rabbit-guide-breathe 3.4s ease-in-out infinite;
+}
+.rabbit-guide-arrow svg { width: 19px; height: 19px; overflow: visible; fill: rgba(255, 245, 220, 0.9); stroke: rgba(255, 245, 220, 0.9); stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.1; }
+.rabbit-guide-label { font: 500 9px/1.2 var(--sans); letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap; }
+@keyframes rabbit-guide-breathe { 0%, 100% { box-shadow: 0 0 18px rgba(255, 218, 154, 0.13), inset 0 0 14px rgba(255, 247, 225, 0.07); } 50% { box-shadow: 0 0 28px rgba(255, 218, 154, 0.26), inset 0 0 16px rgba(255, 247, 225, 0.12); } }
+
 .journey { position: absolute; right: clamp(14px, 2vw, 26px); top: 50%; height: 120px; width: 2px; margin-top: -60px; background: rgba(255, 255, 255, 0.3); border-radius: 2px; overflow: hidden; }
 .journey span { display: block; width: 100%; height: 100%; background: #fff; transform-origin: top; }
 
@@ -51,5 +82,9 @@ canvas { display: block; touch-action: none; }
   .focus-card .pill span { display: inline; }
   .focus-card .pill { width: auto; padding: 0 16px; }
   .journey { display: none; }
+  .rabbit-guide { right: 12px; width: 74px; gap: 5px; }
+  .rabbit-guide-arrow { width: 38px; height: 38px; }
+  .rabbit-guide-arrow svg { width: 17px; height: 17px; }
+  .rabbit-guide-label { font-size: 7px; letter-spacing: 0.1em; }
 }
-@media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dot, .rabbit-guide-arrow { animation: none; } }

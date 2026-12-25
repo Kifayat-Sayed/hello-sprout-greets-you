@@ -21,6 +21,9 @@ describe("the story state machine", () => {
     expect(
       transitionExperience(discovery, { type: "RABBIT_INTERACT" }),
     ).toBe(EXPERIENCE_STATES.LETTER_OPENING);
+    expect(
+      transitionExperience(discovery, { type: "RABBIT_AWAY" }),
+    ).toBe(EXPERIENCE_STATES.HER_GARDEN);
   });
 
   it("keeps the fixed scene order and advances to the flower only after the letter and scene are ready", () => {

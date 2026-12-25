@@ -7,9 +7,11 @@ import {
   type CSSProperties,
   type TransitionEvent as ReactTransitionEvent,
 } from "react";
-import { Volume2, VolumeX } from "lucide-react";
+import { Maximize2, Minimize2, Volume2, VolumeX } from "lucide-react";
 
 import { EXPERIENCE_AUDIO } from "@/config/experienceAudio";
+import { EXPERIENCE_CONFIG } from "@/config/experienceConfig.js";
+import { FINAL_MESSAGE_CONFIG } from "@/config/finalMessageConfig.js";
 import { LETTER_CONFIG } from "@/config/letterConfig";
 import {
   EXPERIENCE_STATES,
@@ -76,8 +78,12 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
   const [muted, setMuted] = useState(false);
   const [letterTextReady, setLetterTextReady] = useState(false);
   const [audioUnavailable, setAudioUnavailable] = useState(false);
+  const [fullscreenSupported, setFullscreenSupported] = useState(false);
+  const [fullscreenActive, setFullscreenActive] = useState(false);
+  const [finaleReady, setFinaleReady] = useState(false);
   const stateRef = useRef<ExperienceState>(EXPERIENCE_STATES.CODE_SAKURA);
   const startedRef = useRef(false);
+  const sakuraFrameReadyRef = useRef(false);
   const sakuraFinishedRef = useRef(false);
   const sakuraHandoffStartedRef = useRef(false);
   const closingFinishedRef = useRef(false);
@@ -167,9 +173,27 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
 
   const beginExperience = useCallback(() => {
     if (startedRef.current) return;
+    if (
+      EXPERIENCE_CONFIG.fullscreen.enabled &&
+      document.fullscreenEnabled &&
+      !document.fullscreenElement
+    ) {
+      try {
+        const request = document.documentElement.requestFullscreen?.();
+        void request?.catch(() => undefined);
+      } catch {
+        // Fullscreen is optional; the story still starts from the same gesture.
+      }
+    }
     startedRef.current = true;
     setStarted(true);
     unlockMusic();
+    if (sakuraFrameReadyRef.current) {
+      sakuraFrameRef.current?.contentWindow?.postMessage(
+        { type: "story:start" },
+        window.location.origin,
+      );
+    }
     if (sakuraFinishedRef.current) {
       dispatch({ type: "SAKURA_COMPLETE" });
     }
@@ -201,12 +225,19 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
       if (event.origin !== window.location.origin) return;
       const type = messageType(event.data);
 
-      if (
-        event.source === sakuraFrameRef.current?.contentWindow &&
-        type === "story:sakura-complete"
-      ) {
-        sakuraFinishedRef.current = true;
-        if (startedRef.current) dispatch({ type: "SAKURA_COMPLETE" });
+      if (event.source === sakuraFrameRef.current?.contentWindow) {
+        if (type === "story:sakura-ready") {
+          sakuraFrameReadyRef.current = true;
+          if (startedRef.current) {
+            sakuraFrameRef.current?.contentWindow?.postMessage(
+              { type: "story:start" },
+              window.location.origin,
+            );
+          }
+        } else if (type === "story:sakura-complete") {
+          sakuraFinishedRef.current = true;
+          if (startedRef.current) dispatch({ type: "SAKURA_COMPLETE" });
+        }
         return;
       }
 
@@ -220,12 +251,14 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
             sakuraHandoffStartedRef.current = true;
             setSakuraLeaving(true);
           }
-        } else if (type === "story:rabbit-near") {
+        } else if (type === "story:rabbit-ready") {
           dispatch({ type: "RABBIT_NEAR" });
-        } else if (type === "story:rabbit-away") {
+        } else if (type === "story:rabbit-not-ready") {
           dispatch({ type: "RABBIT_AWAY" });
         } else if (type === "story:rabbit-interact") {
           openLetter();
+        } else if (type === "story:fullscreen-exit" && document.fullscreenElement) {
+          void document.exitFullscreen().catch(() => undefined);
         }
         return;
       }
@@ -243,6 +276,31 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [dispatch, finishFlowerTransition, openLetter]);
+
+  useEffect(() => {
+    const syncFullscreen = () => {
+      setFullscreenSupported(
+        Boolean(
+          document.fullscreenEnabled &&
+            typeof document.documentElement.requestFullscreen === "function",
+        ),
+      );
+      setFullscreenActive(Boolean(document.fullscreenElement));
+    };
+
+    syncFullscreen();
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => undefined);
+      }
+    };
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    window.addEventListener("keydown", onEscape);
+    return () => {
+      document.removeEventListener("fullscreenchange", syncFullscreen);
+      window.removeEventListener("keydown", onEscape);
+    };
+  }, []);
 
   useEffect(() => {
     const shouldPlay = started && gardenReady && GARDEN_STATES.has(state);
@@ -266,6 +324,19 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
 
   useEffect(() => {
     if (isLetterState(state)) letterRef.current?.focus();
+  }, [state]);
+
+  useEffect(() => {
+    if (state !== EXPERIENCE_STATES.COMPLETED) {
+      setFinaleReady(false);
+      return;
+    }
+
+    const timeout = window.setTimeout(
+      () => setFinaleReady(true),
+      EXPERIENCE_CONFIG.final.settleDelayMs,
+    );
+    return () => window.clearTimeout(timeout);
   }, [state]);
 
   useEffect(() => {
@@ -324,6 +395,20 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
           ? EXPERIENCE_AUDIO.fadeOutDuration
           : EXPERIENCE_AUDIO.fadeInDuration,
       );
+    }
+  };
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenEnabled) return;
+    try {
+      if (document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => undefined);
+      } else {
+        const request = document.documentElement.requestFullscreen?.();
+        void request?.catch(() => undefined);
+      }
+    } catch {
+      setFullscreenActive(Boolean(document.fullscreenElement));
     }
   };
 
@@ -404,6 +489,12 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
     "--letter-body-size": LETTER_CONFIG.typography.bodySize,
     "--letter-signature-size": LETTER_CONFIG.typography.signatureSize,
   } as CSSProperties;
+  const finalStyle = {
+    "--final-max-width": `${FINAL_MESSAGE_CONFIG.maxWidth}px`,
+    "--final-reveal-duration": `${FINAL_MESSAGE_CONFIG.revealDuration}ms`,
+    "--final-message-delay": `${Math.round(FINAL_MESSAGE_CONFIG.revealDuration * 0.42)}ms`,
+    "--final-alignment": FINAL_MESSAGE_CONFIG.alignment,
+  } as CSSProperties;
 
   return (
     <main
@@ -428,6 +519,15 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
               allow="fullscreen; autoplay"
               loading="eager"
               tabIndex={state === EXPERIENCE_STATES.CODE_SAKURA ? 0 : -1}
+              onLoad={() => {
+                sakuraFrameReadyRef.current = true;
+                if (startedRef.current) {
+                  sakuraFrameRef.current?.contentWindow?.postMessage(
+                    { type: "story:start" },
+                    window.location.origin,
+                  );
+                }
+              }}
             />
           </div>
         )}
@@ -483,34 +583,47 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
           <span>{activeChapter.eyebrow}</span>
           <strong>{activeChapter.title}</strong>
         </div>
-        <button
-          className="story-audio-toggle"
-          type="button"
-          onClick={toggleMusic}
-          disabled={!EXPERIENCE_AUDIO.src || audioUnavailable}
-          aria-label={
-            audioUnavailable
-              ? "The soundtrack is unavailable"
-              : !EXPERIENCE_AUDIO.src
-                ? "The soundtrack file has not been added yet"
-                : muted
-                  ? "Unmute background music"
-                  : "Mute background music"
-          }
-          aria-pressed={muted}
-          title={
-            !EXPERIENCE_AUDIO.src
-              ? "Add the soundtrack to enable music"
-              : audioUnavailable
-                ? "The soundtrack could not be played"
-                : muted
-                  ? "Turn music on"
-                  : "Mute music"
-          }
-        >
-          {muted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
-          <span>{audioUnavailable || !EXPERIENCE_AUDIO.src ? "Music" : muted ? "Sound off" : "Sound on"}</span>
-        </button>
+        <div className="story-header-actions">
+          <button
+            className="story-audio-toggle"
+            type="button"
+            onClick={toggleMusic}
+            disabled={!EXPERIENCE_AUDIO.src || audioUnavailable}
+            aria-label={
+              audioUnavailable
+                ? "The soundtrack is unavailable"
+                : !EXPERIENCE_AUDIO.src
+                  ? "The soundtrack file has not been added yet"
+                  : muted
+                    ? "Unmute background music"
+                    : "Mute background music"
+            }
+            aria-pressed={muted}
+            title={
+              !EXPERIENCE_AUDIO.src
+                ? "Add the soundtrack to enable music"
+                : audioUnavailable
+                  ? "The soundtrack could not be played"
+                  : muted
+                    ? "Turn music on"
+                    : "Mute music"
+            }
+          >
+            {muted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
+            <span>{audioUnavailable || !EXPERIENCE_AUDIO.src ? "Music" : muted ? "Sound off" : "Sound on"}</span>
+          </button>
+          {fullscreenSupported && (
+            <button
+              className="story-fullscreen-toggle"
+              type="button"
+              onClick={toggleFullscreen}
+              aria-label={fullscreenActive ? "Exit fullscreen" : "Enter fullscreen"}
+              title={fullscreenActive ? "Exit fullscreen" : "Enter fullscreen"}
+            >
+              {fullscreenActive ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+            </button>
+          )}
+        </div>
         <div
           className="story-progress"
           role="progressbar"
@@ -545,9 +658,9 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
             onClick={beginExperience}
             disabled={started}
           >
-            Begin the story <span aria-hidden="true">↗</span>
+            Enter the Experience <span aria-hidden="true">↗</span>
           </button>
-          <span className="story-start-note">Music begins when the garden appears.</span>
+          <span className="story-start-note">Your first gesture begins the story and requests fullscreen.</span>
         </div>
       </section>
 
@@ -560,9 +673,9 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
       {state === EXPERIENCE_STATES.RABBIT_DISCOVERY && (
         <div className="story-rabbit-invitation" role="group" aria-label="Rabbit invitation">
           <span className="story-invitation-spark" aria-hidden="true">✧</span>
-          <p>There’s something waiting for you…</p>
+          <p>Something special is waiting for you...</p>
           <button type="button" onClick={openLetter}>
-            Press E or tap to discover it
+            Press E or tap the rabbit
           </button>
         </div>
       )}
@@ -680,6 +793,21 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
             </div>
           )}
         </div>
+      )}
+
+      {state === EXPERIENCE_STATES.COMPLETED && finaleReady && (
+        <section
+          className="story-final-signature"
+          style={finalStyle}
+          aria-label="The final message"
+          aria-live="polite"
+          data-testid="final-presentation"
+        >
+          <h1 className="story-final-title">{FINAL_MESSAGE_CONFIG.title}</h1>
+          {FINAL_MESSAGE_CONFIG.showMessage && (
+            <p className="story-final-message">{FINAL_MESSAGE_CONFIG.message}</p>
+          )}
+        </section>
       )}
 
       <audio

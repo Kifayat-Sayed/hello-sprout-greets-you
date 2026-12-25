@@ -3,7 +3,16 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { heightAt, rng, PATH, distToPath } from '../world/terrain'
 import { live } from '../store'
-import { isStoryRabbitNear, storyRabbitSideOffset, STORY_RABBIT_T0 } from './storyRabbit'
+import {
+  isStoryRabbitNear,
+  storyRabbitSideOffset,
+  STORY_RABBIT_BEHAVIOURS,
+  STORY_RABBIT_BODY_TURN_DISTANCE,
+  STORY_RABBIT_NOTICE_SECONDS,
+  STORY_RABBIT_RETARGET_ANGLE,
+  STORY_RABBIT_RETARGET_COOLDOWN,
+  STORY_RABBIT_T0,
+} from './storyRabbit'
 
 const FURS = [
   { fur: '#f4f1ea', belly: '#ffffff', ear: '#f2b8c0' }, // white
@@ -28,6 +37,7 @@ function Rabbit({ seed, t0, interactive = false }) {
     const x = p.x - tan.z * side, z = p.z + tan.x * side
     return {
       x, z, yaw: R() * Math.PI * 2, state: 'sit', timer: 1 + R() * 3, hops: 0, hopT: 0,
+      behaviour: STORY_RABBIT_BEHAVIOURS.WANDERING, noticeElapsed: 0, faceTargetYaw: null, retargetCooldown: 0,
       from: new THREE.Vector2(x, z), to: new THREE.Vector2(x, z), goal: new THREE.Vector2(x, z),
       headYaw: 0, headYawT: 0, headPitch: 0, headPitchT: 0, earL: 0, earR: 0, earT: 0, sniff: 0, home: new THREE.Vector2(x, z),
       near: false, interacting: false, visitorPos: new THREE.Vector3(),
@@ -37,10 +47,22 @@ function Rabbit({ seed, t0, interactive = false }) {
 
   useEffect(() => {
     if (!interactive || !STORY_MODE) return
+    return () => {
+      live.storyRabbit.available = false
+      live.rabbitNear = false
+      live.rabbitGuide.active = false
+      live.rabbitGuide.ready = false
+      live.rabbitGuide.stableSeconds = 0
+    }
+  }, [interactive])
+
+  useEffect(() => {
+    if (!interactive || !STORY_MODE) return
     const onMessage = (event) => {
       if (event.source !== window.parent || event.origin !== window.location.origin) return
       if (event.data?.type !== 'story:interact-rabbit') return
       st.interacting = true
+      st.behaviour = STORY_RABBIT_BEHAVIOURS.LETTER_DISCOVERED
       st.state = 'look'
       st.timer = 1
     }
@@ -89,27 +111,75 @@ function Rabbit({ seed, t0, interactive = false }) {
     const dt = Math.min(dtRaw, 0.05), t = live.time, o = r.current
     if (!o.root) return
     o.root.getWorldPosition(st.visitorPos)
-    const visitorNear = interactive && isStoryRabbitNear(st.visitorPos.distanceTo(camera.position))
-    if (interactive && visitorNear !== st.near) {
-      st.near = visitorNear
-      live.rabbitNear = visitorNear
-      window.parent.postMessage(
-        { type: visitorNear ? 'story:rabbit-near' : 'story:rabbit-away' },
-        window.location.origin,
-      )
+    const visitorDistance = st.visitorPos.distanceTo(camera.position)
+    const visitorNear = interactive && isStoryRabbitNear(visitorDistance)
+    st.near = visitorNear
+
+    if (interactive && STORY_MODE) {
+      if (st.interacting) {
+        st.behaviour = STORY_RABBIT_BEHAVIOURS.LETTER_DISCOVERED
+      } else if (visitorNear) {
+        if (st.behaviour === STORY_RABBIT_BEHAVIOURS.WANDERING) {
+          st.noticeElapsed = 0
+          st.faceTargetYaw = null
+          st.retargetCooldown = 0
+        }
+        st.noticeElapsed += dt
+        st.behaviour = st.noticeElapsed >= STORY_RABBIT_NOTICE_SECONDS
+          ? STORY_RABBIT_BEHAVIOURS.WAITING_FOR_INTERACTION
+          : STORY_RABBIT_BEHAVIOURS.NOTICING_VISITOR
+
+        // Finish a hop already in progress, then pause instead of choosing another goal.
+        if (st.state !== 'hop') {
+          st.state = 'look'
+          st.timer = 1
+          st.headYawT = 0
+          st.headPitchT = -0.06
+          st.earT = 0.12 + Math.sin(t * 3) * 0.08
+        }
+
+        st.retargetCooldown = Math.max(0, st.retargetCooldown - dt)
+        if (visitorDistance <= STORY_RABBIT_BODY_TURN_DISTANCE) {
+          const desiredYaw = Math.atan2(camera.position.x - st.x, camera.position.z - st.z)
+          if (st.faceTargetYaw === null) {
+            st.faceTargetYaw = desiredYaw
+          } else {
+            const targetDelta = Math.atan2(
+              Math.sin(desiredYaw - st.faceTargetYaw),
+              Math.cos(desiredYaw - st.faceTargetYaw),
+            )
+            if (Math.abs(targetDelta) > STORY_RABBIT_RETARGET_ANGLE && st.retargetCooldown === 0) {
+              st.faceTargetYaw = desiredYaw
+              st.retargetCooldown = STORY_RABBIT_RETARGET_COOLDOWN
+            }
+          }
+          const yawDelta = Math.atan2(
+            Math.sin(st.faceTargetYaw - st.yaw),
+            Math.cos(st.faceTargetYaw - st.yaw),
+          )
+          st.yaw += yawDelta * (1 - Math.exp(-3.8 * dt))
+        }
+      } else {
+        if (st.interacting) {
+          st.behaviour = STORY_RABBIT_BEHAVIOURS.LETTER_DISCOVERED
+          if (st.state !== 'hop') {
+            st.state = 'look'
+            st.timer = 1
+          }
+        } else {
+          if (st.behaviour !== STORY_RABBIT_BEHAVIOURS.WANDERING) {
+          st.timer = Math.min(st.timer, 0.55)
+          if (st.state === 'look') st.state = 'sit'
+          }
+          st.behaviour = STORY_RABBIT_BEHAVIOURS.WANDERING
+          st.noticeElapsed = 0
+          st.faceTargetYaw = null
+          st.retargetCooldown = 0
+        }
+      }
     }
-    if (interactive && (visitorNear || st.interacting)) {
-      st.state = 'look'
-      st.timer = 1
-      const desiredYaw = Math.atan2(camera.position.x - st.x, camera.position.z - st.z)
-      const yawDelta = Math.atan2(Math.sin(desiredYaw - st.yaw), Math.cos(desiredYaw - st.yaw))
-      st.yaw += yawDelta * Math.min(1, dt * 4)
-      st.headYawT = 0
-      st.headPitchT = -0.06
-      st.earT = 0.12 + Math.sin(t * 3) * 0.08
-    } else {
-      st.timer -= dt
-    }
+
+    if (!visitorNear || st.state === 'hop') st.timer -= dt
     let bodyPitch = 0, lift = 0, legF = 0, legB = 0, breathe = Math.sin(t * 2.4 + seed) * 0.015
 
     if (st.state === 'sit' || st.state === 'look' || st.state === 'sniff' || st.state === 'hide') {
@@ -184,6 +254,14 @@ function Rabbit({ seed, t0, interactive = false }) {
 
     o.root.position.set(st.x, heightAt(st.x, st.z) + lift, st.z)
     o.root.rotation.y = st.yaw
+    if (interactive && STORY_MODE) {
+      live.storyRabbit.available = true
+      live.storyRabbit.x = o.root.position.x
+      live.storyRabbit.y = o.root.position.y + 0.28
+      live.storyRabbit.z = o.root.position.z
+      live.storyRabbit.yaw = st.yaw
+      live.storyRabbit.behaviour = st.behaviour
+    }
     if (o.glow) o.glow.intensity = THREE.MathUtils.damp(o.glow.intensity, st.near || st.interacting ? 1.35 : 0, 4, dt)
     o.body.rotation.x = -bodyPitch
     o.body.scale.set(1 + breathe, 1 + breathe, 1)

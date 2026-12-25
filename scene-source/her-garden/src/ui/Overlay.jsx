@@ -1,4 +1,6 @@
+import { useEffect, useRef } from 'react'
 import { useValley } from '../store'
+import { live } from '../store'
 import { setAmbience } from '../audio/ambience'
 
 const STORY_MODE = new URLSearchParams(window.location.search).get('story') === '1'
@@ -11,8 +13,56 @@ const Icon = {
 
 export default function Overlay() {
   const { started, scrolled, focus, sound, set } = useValley()
+  const rabbitGuideRef = useRef(null)
+  const rabbitGuideArrowRef = useRef(null)
   const toggleSound = () => { setAmbience(!sound); set({ sound: !sound }) }
-  const toggleFull = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())
+  const toggleFull = () => {
+    if (!document.fullscreenEnabled) return
+    try {
+      const request = document.fullscreenElement
+        ? document.exitFullscreen()
+        : document.documentElement.requestFullscreen?.()
+      void request?.catch(() => undefined)
+    } catch {
+      // Fullscreen is optional; the Garden remains usable if the browser declines.
+    }
+  }
+
+  useEffect(() => {
+    if (!STORY_MODE) return
+    let frame = 0
+    let active = true
+    const updateGuide = () => {
+      const guide = live.rabbitGuide
+      if (rabbitGuideRef.current) {
+        rabbitGuideRef.current.style.opacity = guide.active ? String(guide.opacity) : '0'
+      }
+      if (rabbitGuideArrowRef.current) {
+        rabbitGuideArrowRef.current.style.transform = `rotate(${guide.angle}rad)`
+      }
+      if (active) frame = window.requestAnimationFrame(updateGuide)
+    }
+
+    frame = window.requestAnimationFrame(updateGuide)
+    return () => {
+      active = false
+      window.cancelAnimationFrame(frame)
+    }
+  }, [])
+
+  useEffect(() => {
+    const onEscape = (event) => {
+      if (event.key !== 'Escape') return
+      if (STORY_MODE && window.parent !== window) {
+        window.parent.postMessage({ type: 'story:fullscreen-exit' }, window.location.origin)
+      } else if (document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => undefined)
+      }
+    }
+
+    window.addEventListener('keydown', onEscape)
+    return () => window.removeEventListener('keydown', onEscape)
+  }, [])
 
   return (
     <div className={STORY_MODE ? 'ui story-ui' : 'ui'}>
@@ -24,7 +74,9 @@ export default function Overlay() {
               {sound ? Icon.soundOn : Icon.soundOff}<span>{sound ? 'Sound on' : 'Sound off'}</span>
             </button>
           )}
-          <button className="pill icon" onClick={toggleFull} aria-label="Fullscreen" title="Fullscreen">{Icon.full}</button>
+          {!STORY_MODE && (
+            <button className="pill icon" onClick={toggleFull} aria-label="Fullscreen" title="Fullscreen">{Icon.full}</button>
+          )}
         </nav>
       </header>
 
@@ -32,6 +84,18 @@ export default function Overlay() {
         <span className="track"><span className="dot" /></span>
         <span>Scroll to wander · tap a flower</span>
       </div>
+
+      {STORY_MODE && (
+        <div className="rabbit-guide" ref={rabbitGuideRef} aria-hidden="true">
+          <span className="rabbit-guide-arrow" ref={rabbitGuideArrowRef}>
+            <svg viewBox="0 0 32 32" focusable="false">
+              <path d="M16 3.5 22 17l-6-3.1L10 17 16 3.5Z" />
+              <path d="M16 13.9v14.6" />
+            </svg>
+          </span>
+          <span className="rabbit-guide-label">Find the rabbit</span>
+        </div>
+      )}
 
       <div className="journey" aria-hidden="true"><span style={{ transform: `scaleY(${scrolled})` }} /></div>
 

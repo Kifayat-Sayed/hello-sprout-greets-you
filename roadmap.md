@@ -1,5 +1,5 @@
 # Open Tasks
 
-- No open tasks for the supplied soundtrack or reported useRef diagnostic.
-- Final personal letter copy still awaits the user; the current letter uses editable sample text.
-- The complete natural-timing journey through all original 3D scenes remains unverified; soundtrack continuity passed an isolated browser check.
+- No open tasks for the supplied soundtrack.
+- The letter and final Sapovnela message still use editable sample copy; replace it if the user provides personal wording.
+- The full natural-timing journey and real-device fullscreen, touch, occlusion, and performance behavior remain unverified; automated preview checks simulate scene handoff messages.

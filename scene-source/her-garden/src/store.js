@@ -13,6 +13,22 @@ export const useValley = create((set) => ({
 export const live = {
   time: 0,
   rabbitNear: false,
+  storyRabbit: {
+    available: false,
+    x: 0,
+    y: 0,
+    z: 0,
+    yaw: 0,
+    behaviour: 'WANDERING',
+  },
+  rabbitGuide: {
+    angle: 0,
+    distance: Infinity,
+    opacity: 0,
+    active: false,
+    ready: false,
+    stableSeconds: 0,
+  },
   pointer: { x: 0, y: -100, z: 0, active: 0 },
   flowerHeads: [],     // [{ x, y, z, type, scale }] — butterflies land on these, clicks pick them
   headSets: {},        // flowerHeads is the union of these (3D flowers + photo flowers)
