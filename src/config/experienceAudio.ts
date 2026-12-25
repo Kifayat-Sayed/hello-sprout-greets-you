@@ -1,6 +1,7 @@
+import soundtrack from "@/assets/chalo-door-kahin-lyrics.mp3.asset.json";
+
 export const EXPERIENCE_AUDIO = {
-  // Add the supplied track and set this to its same-origin path or asset URL.
-  src: "",
+  src: soundtrack.url,
   volume: 0.35,
   loop: true,
   fadeInDuration: 2500,
