@@ -16,11 +16,30 @@ export default function CameraController({ cam, uniforms, free }) {
   const target = useRef(new THREE.Vector3(0, 1, 0))
   const curve = useMemo(() => new THREE.CubicBezierCurve3(STEM.P0, STEM.P1, STEM.P2, STEM.P3), [])
   const tmp = useMemo(() => new THREE.Vector3(), [])
+  const settleTarget = useMemo(() => new THREE.Vector3(0, 4.15, 0), [])
+  const settleDelta = useMemo(() => new THREE.Vector3(), [])
+  const settleOffset = useMemo(() => new THREE.Vector3(), [])
 
   const view = useMemo(() => new URLSearchParams(window.location.search).get('view')?.split(',').map(Number), [])
 
-  useFrame(() => {
-    if (free) return
+  useFrame((_, dtRaw) => {
+    const dt = Math.min(dtRaw, 0.05)
+    if (free) {
+      const orbit = controls.current
+      if (!orbit) return
+
+      tmp.copy(orbit.target)
+      orbit.target.lerp(settleTarget, 1 - Math.exp(-4.2 * dt))
+      settleDelta.subVectors(orbit.target, tmp)
+      camera.position.add(settleDelta)
+      settleOffset.subVectors(camera.position, orbit.target)
+      const settledRadius = THREE.MathUtils.damp(settleOffset.length(), 24, 3.8, dt)
+      if (settleOffset.lengthSq() > 0) {
+        settleOffset.setLength(settledRadius)
+        camera.position.copy(orbit.target).add(settleOffset)
+      }
+      return
+    }
     if (view) Object.assign(cam, { radius: view[0], az: view[1], el: view[2], ty: view[3], follow: 0 })
     // follow the bud as the stem lifts it; keep the whole sculpture in frame on any aspect
     curve.getPoint(uniforms.uGrow.value, tmp)

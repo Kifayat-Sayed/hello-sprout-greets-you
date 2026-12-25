@@ -1,4 +1,5 @@
-import { useValley } from '../store'
+import { useEffect, useRef } from 'react'
+import { useValley, live } from '../store'
 import { setAmbience } from '../audio/ambience'
 
 const STORY_MODE = new URLSearchParams(window.location.search).get('story') === '1'
@@ -11,11 +12,22 @@ const Icon = {
 
 export default function Overlay() {
   const { started, scrolled, focus, sound, set } = useValley()
+  const rabbitGuideRef = useRef(null)
   const toggleSound = () => { setAmbience(!sound); set({ sound: !sound }) }
   const toggleFull = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())
 
+  useEffect(() => {
+    live.rabbitGuideElement = rabbitGuideRef.current
+    return () => { live.rabbitGuideElement = null }
+  }, [])
+
   return (
     <div className={STORY_MODE ? 'ui story-ui' : 'ui'}>
+      {STORY_MODE && (
+        <div className="story-rabbit-edge-arrow" ref={rabbitGuideRef} data-testid="rabbit-edge-arrow" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 2 21 12h-6v10H9V12H3z" /></svg>
+        </div>
+      )}
       <header className="bar">
         <span className="brand">Where flowers dream<small>Step into a world that blooms with life</small></span>
         <nav>

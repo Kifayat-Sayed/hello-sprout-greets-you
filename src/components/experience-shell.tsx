@@ -10,7 +10,9 @@ import {
 import { Volume2, VolumeX } from "lucide-react";
 
 import { EXPERIENCE_AUDIO } from "@/config/experienceAudio";
+import { FINAL_MESSAGE_CONFIG } from "@/config/finalMessageConfig";
 import { LETTER_CONFIG } from "@/config/letterConfig";
+import { RABBIT_INTERACTION_CONFIG } from "@/config/rabbitInteractionConfig";
 import {
   EXPERIENCE_STATES,
   transitionExperience,
@@ -76,6 +78,8 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
   const [muted, setMuted] = useState(false);
   const [letterTextReady, setLetterTextReady] = useState(false);
   const [audioUnavailable, setAudioUnavailable] = useState(false);
+  const [finalTitleVisible, setFinalTitleVisible] = useState(false);
+  const [finalMessageVisible, setFinalMessageVisible] = useState(false);
   const stateRef = useRef<ExperienceState>(EXPERIENCE_STATES.CODE_SAKURA);
   const startedRef = useRef(false);
   const sakuraFinishedRef = useRef(false);
@@ -266,6 +270,30 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
 
   useEffect(() => {
     if (isLetterState(state)) letterRef.current?.focus();
+  }, [state]);
+
+  useEffect(() => {
+    if (state !== EXPERIENCE_STATES.COMPLETED) {
+      setFinalTitleVisible(false);
+      setFinalMessageVisible(false);
+      return;
+    }
+
+    const titleTimer = window.setTimeout(
+      () => setFinalTitleVisible(true),
+      Math.max(0, FINAL_MESSAGE_CONFIG.titleDelay),
+    );
+    const messageTimer = FINAL_MESSAGE_CONFIG.showMessage
+      ? window.setTimeout(
+          () => setFinalMessageVisible(true),
+          Math.max(0, FINAL_MESSAGE_CONFIG.messageDelay),
+        )
+      : null;
+
+    return () => {
+      window.clearTimeout(titleTimer);
+      if (messageTimer !== null) window.clearTimeout(messageTimer);
+    };
   }, [state]);
 
   useEffect(() => {
@@ -560,11 +588,41 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
       {state === EXPERIENCE_STATES.RABBIT_DISCOVERY && (
         <div className="story-rabbit-invitation" role="group" aria-label="Rabbit invitation">
           <span className="story-invitation-spark" aria-hidden="true">✧</span>
-          <p>There’s something waiting for you…</p>
+          <p>{RABBIT_INTERACTION_CONFIG.promptText}</p>
           <button type="button" onClick={openLetter}>
             Press E or tap to discover it
           </button>
         </div>
+      )}
+
+      {state === EXPERIENCE_STATES.COMPLETED && (
+        <section
+          className="story-final-message"
+          aria-label="Final flower message"
+          aria-live="polite"
+          aria-hidden={!finalTitleVisible}
+          style={{
+            "--final-title-family": FINAL_MESSAGE_CONFIG.typography.titleFamily,
+            "--final-title-size": FINAL_MESSAGE_CONFIG.typography.titleSize,
+            "--final-message-family": FINAL_MESSAGE_CONFIG.typography.messageFamily,
+            "--final-message-size": FINAL_MESSAGE_CONFIG.typography.messageSize,
+            "--final-message-line-height": FINAL_MESSAGE_CONFIG.typography.messageLineHeight,
+            "--final-message-max-width": FINAL_MESSAGE_CONFIG.typography.messageMaxWidth,
+          } as CSSProperties}
+        >
+          <h1 data-testid="final-title" className={`story-final-title ${finalTitleVisible ? `is-visible story-final-reveal--${FINAL_MESSAGE_CONFIG.titleAnimation}` : ""}`}>
+            {FINAL_MESSAGE_CONFIG.title}
+          </h1>
+          {FINAL_MESSAGE_CONFIG.showMessage && (
+            <p
+              data-testid="final-message"
+              aria-hidden={!finalMessageVisible}
+              className={`story-final-copy ${finalMessageVisible ? `is-visible story-final-reveal--${FINAL_MESSAGE_CONFIG.messageAnimation}` : ""}`}
+            >
+              {FINAL_MESSAGE_CONFIG.message}
+            </p>
+          )}
+        </section>
       )}
 
       {letterVisible && (

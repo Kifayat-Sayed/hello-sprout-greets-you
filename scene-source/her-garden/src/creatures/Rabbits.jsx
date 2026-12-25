@@ -3,7 +3,8 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { heightAt, rng, PATH, distToPath } from '../world/terrain'
 import { live } from '../store'
-import { isStoryRabbitNear, storyRabbitSideOffset, STORY_RABBIT_T0 } from './storyRabbit'
+import { getRabbitEdgeArrowPosition, isStoryRabbitAware, stepStoryRabbitInteraction, storyRabbitSideOffset, STORY_RABBIT_T0 } from './storyRabbit'
+import { RABBIT_INTERACTION_CONFIG } from '../../../../src/config/rabbitInteractionConfig'
 
 const FURS = [
   { fur: '#f4f1ea', belly: '#ffffff', ear: '#f2b8c0' }, // white
@@ -30,7 +31,14 @@ function Rabbit({ seed, t0, interactive = false }) {
       x, z, yaw: R() * Math.PI * 2, state: 'sit', timer: 1 + R() * 3, hops: 0, hopT: 0,
       from: new THREE.Vector2(x, z), to: new THREE.Vector2(x, z), goal: new THREE.Vector2(x, z),
       headYaw: 0, headYawT: 0, headPitch: 0, headPitchT: 0, earL: 0, earR: 0, earT: 0, sniff: 0, home: new THREE.Vector2(x, z),
-      near: false, interacting: false, visitorPos: new THREE.Vector3(),
+      interaction: { available: false, candidateSeconds: 0, lossSeconds: 0 },
+      interactionNext: { available: false, candidateSeconds: 0, lossSeconds: 0 },
+      interactionInput: { distance: 0, visitorFacingDot: 0, rabbitFacingDot: 0, visible: false },
+      edgeInput: { ndcX: 0, ndcY: 0, behindCamera: false, viewportWidth: 0, viewportHeight: 0, horizontalMargin: 0, topMargin: 0, bottomMargin: 0 },
+      interacting: false, rabbitPos: new THREE.Vector3(),
+      rabbitForward: new THREE.Vector3(), visitorForward: new THREE.Vector3(), towardRabbit: new THREE.Vector3(),
+      towardVisitor: new THREE.Vector3(), screenPos: new THREE.Vector3(), cameraLocal: new THREE.Vector3(),
+      markerOffset: new THREE.Vector3(0, 0.46, 0), edgePosition: { x: 0, y: 0, angleDegrees: 0 },
       hopLen: 0.55 + R() * 0.3, pace: 0.42 + R() * 0.12, scale: 1.15 + R() * 0.3, t0,
     }
   }, [seed, t0, R])
@@ -39,8 +47,10 @@ function Rabbit({ seed, t0, interactive = false }) {
     if (!interactive || !STORY_MODE) return
     const onMessage = (event) => {
       if (event.source !== window.parent || event.origin !== window.location.origin) return
-      if (event.data?.type !== 'story:interact-rabbit') return
+      if (event.data?.type !== 'story:interact-rabbit' || !st.interaction.available) return
       st.interacting = true
+      st.interaction.available = false
+      live.rabbitNear = false
       st.state = 'look'
       st.timer = 1
     }
@@ -85,30 +95,36 @@ function Rabbit({ seed, t0, interactive = false }) {
     st.goal.set(gx, gz)
   }
 
-  useFrame(({ camera }, dtRaw) => {
+  const markerMaterial = useMemo(() => interactive && STORY_MODE ? new THREE.MeshBasicMaterial({
+    color: '#ffe5b2', transparent: true, opacity: 0, depthTest: false, depthWrite: false,
+  }) : null, [interactive])
+  const markerGlowMaterial = useMemo(() => interactive && STORY_MODE ? new THREE.MeshBasicMaterial({
+    color: '#f4c985', transparent: true, opacity: 0, depthTest: false, depthWrite: false,
+  }) : null, [interactive])
+
+  useFrame(({ camera, size }, dtRaw) => {
     const dt = Math.min(dtRaw, 0.05), t = live.time, o = r.current
     if (!o.root) return
-    o.root.getWorldPosition(st.visitorPos)
-    const visitorNear = interactive && isStoryRabbitNear(st.visitorPos.distanceTo(camera.position))
-    if (interactive && visitorNear !== st.near) {
-      st.near = visitorNear
-      live.rabbitNear = visitorNear
-      window.parent.postMessage(
-        { type: visitorNear ? 'story:rabbit-near' : 'story:rabbit-away' },
-        window.location.origin,
-      )
-    }
-    if (interactive && (visitorNear || st.interacting)) {
-      st.state = 'look'
-      st.timer = 1
+    st.rabbitPos.set(st.x, heightAt(st.x, st.z), st.z)
+    const visitorDistance = st.rabbitPos.distanceTo(camera.position)
+    const visitorNear = interactive && isStoryRabbitAware(visitorDistance)
+    if (interactive && visitorNear) {
+      if (st.state !== 'hop' && st.state !== 'turn' && st.state !== 'pause') {
+        st.state = 'look'
+        st.timer = 1
+      }
       const desiredYaw = Math.atan2(camera.position.x - st.x, camera.position.z - st.z)
       const yawDelta = Math.atan2(Math.sin(desiredYaw - st.yaw), Math.cos(desiredYaw - st.yaw))
-      st.yaw += yawDelta * Math.min(1, dt * 4)
+      if (st.state !== 'hop' && st.state !== 'turn') st.yaw += yawDelta * Math.min(1, dt * 4)
       st.headYawT = 0
       st.headPitchT = -0.06
       st.earT = 0.12 + Math.sin(t * 3) * 0.08
     } else {
       st.timer -= dt
+    }
+    if (st.interacting) {
+      st.state = 'look'
+      st.timer = 1
     }
     let bodyPitch = 0, lift = 0, legF = 0, legB = 0, breathe = Math.sin(t * 2.4 + seed) * 0.015
 
@@ -184,7 +200,15 @@ function Rabbit({ seed, t0, interactive = false }) {
 
     o.root.position.set(st.x, heightAt(st.x, st.z) + lift, st.z)
     o.root.rotation.y = st.yaw
-    if (o.glow) o.glow.intensity = THREE.MathUtils.damp(o.glow.intensity, st.near || st.interacting ? 1.35 : 0, 4, dt)
+    if (o.glow) {
+      const glowT = interactive
+        ? 1 - THREE.MathUtils.clamp(visitorDistance / RABBIT_INTERACTION_CONFIG.awarenessRadius, 0, 1)
+        : 0
+      const targetGlow = interactive
+        ? THREE.MathUtils.lerp(RABBIT_INTERACTION_CONFIG.navigation.environmentalGlow.farIntensity, RABBIT_INTERACTION_CONFIG.navigation.environmentalGlow.nearIntensity, glowT)
+        : 0
+      o.glow.intensity = THREE.MathUtils.damp(o.glow.intensity, st.interacting ? RABBIT_INTERACTION_CONFIG.navigation.environmentalGlow.nearIntensity : targetGlow, 3.5, dt)
+    }
     o.body.rotation.x = -bodyPitch
     o.body.scale.set(1 + breathe, 1 + breathe, 1)
     o.head.rotation.set(st.headPitch * 0.8 + (st.state === 'look' ? -0.1 : 0), st.headYaw, 0)
@@ -196,6 +220,83 @@ function Rabbit({ seed, t0, interactive = false }) {
     o.legBL.rotation.x = legB
     o.legBR.rotation.x = legB
     o.tail.rotation.x = Math.sin(t * 6 + seed) * 0.08
+
+    if (interactive && STORY_MODE) {
+      st.rabbitPos.set(st.x, heightAt(st.x, st.z), st.z)
+      const distance = st.rabbitPos.distanceTo(camera.position)
+      st.towardRabbit.subVectors(st.rabbitPos, camera.position).setY(0).normalize()
+      camera.getWorldDirection(st.visitorForward).setY(0).normalize()
+      const visitorFacingDot = st.visitorForward.dot(st.towardRabbit)
+      st.towardVisitor.subVectors(camera.position, st.rabbitPos).setY(0).normalize()
+      st.rabbitForward.set(Math.sin(st.yaw), 0, Math.cos(st.yaw))
+      const rabbitFacingDot = st.rabbitForward.dot(st.towardVisitor)
+
+      camera.updateMatrixWorld()
+      st.screenPos.copy(st.rabbitPos).add(st.markerOffset).project(camera)
+      st.cameraLocal.copy(st.rabbitPos).applyMatrix4(camera.matrixWorldInverse)
+      const visible = st.cameraLocal.z < 0 && st.screenPos.z >= -1 && st.screenPos.z <= 1 &&
+        Math.abs(st.screenPos.x) <= 1 && Math.abs(st.screenPos.y) <= 1
+
+      if (!st.interacting) {
+        const previousAvailability = st.interaction.available
+        st.interactionInput.distance = distance
+        st.interactionInput.visitorFacingDot = visitorFacingDot
+        st.interactionInput.rabbitFacingDot = rabbitFacingDot
+        st.interactionInput.visible = visible
+        const nextInteraction = stepStoryRabbitInteraction(
+          st.interaction,
+          st.interactionInput,
+          dt,
+          st.interactionNext,
+        )
+        st.interactionNext = st.interaction
+        st.interaction = nextInteraction
+        if (st.interaction.available !== previousAvailability) {
+          live.rabbitNear = st.interaction.available
+          window.parent.postMessage(
+            { type: st.interaction.available ? 'story:rabbit-near' : 'story:rabbit-away' },
+            window.location.origin,
+          )
+        }
+      }
+
+      const marker = RABBIT_INTERACTION_CONFIG.navigation.worldMarker
+      const markerBlend = THREE.MathUtils.smoothstep(distance, marker.fadeStartDistance, marker.fadeEndDistance)
+      markerMaterial.opacity = st.interacting || st.interaction.available || distance > marker.maxDistance
+        ? 0
+        : THREE.MathUtils.lerp(marker.minOpacity, marker.maxOpacity, markerBlend)
+      markerGlowMaterial.opacity = markerMaterial.opacity * 0.22
+      if (o.marker) {
+        o.marker.visible = markerMaterial.opacity > 0
+        o.marker.position.y = 0.83 + Math.sin(t * 1.7 + seed) * 0.045
+        o.marker.scale.setScalar(THREE.MathUtils.lerp(marker.minScale, marker.maxScale, markerBlend))
+      }
+
+      const guide = live.rabbitGuideElement
+      if (guide) {
+        const edge = RABBIT_INTERACTION_CONFIG.navigation.screenEdge
+        const shouldShowEdge = !st.interacting && !visible
+        if (shouldShowEdge) {
+          st.edgeInput.ndcX = st.screenPos.x
+          st.edgeInput.ndcY = st.screenPos.y
+          st.edgeInput.behindCamera = st.cameraLocal.z > 0
+          st.edgeInput.viewportWidth = size.width
+          st.edgeInput.viewportHeight = size.height
+          st.edgeInput.horizontalMargin = edge.horizontalMarginPx
+          st.edgeInput.topMargin = edge.topMarginPx
+          st.edgeInput.bottomMargin = edge.bottomMarginPx
+          const placement = getRabbitEdgeArrowPosition(st.edgeInput, st.edgePosition)
+          guide.style.left = `${placement.x}px`
+          guide.style.top = `${placement.y}px`
+          guide.style.transform = `translate(-50%, -50%) rotate(${placement.angleDegrees}deg)`
+          guide.style.opacity = String(THREE.MathUtils.clamp(0.42 + Math.min(distance / 50, 0.28), 0.42, 0.7))
+          guide.style.visibility = 'visible'
+        } else {
+          guide.style.opacity = '0'
+          guide.style.visibility = 'hidden'
+        }
+      }
+    }
   })
 
   const M = useMemo(() => ({
@@ -212,6 +313,19 @@ function Rabbit({ seed, t0, interactive = false }) {
   return (
     <group ref={ref('root')} scale={st.scale}>
       <pointLight ref={ref('glow')} position={[0, 0.44, 0]} color="#ffd9a8" intensity={0} distance={2.2} decay={2} />
+      {interactive && STORY_MODE && (
+        <group ref={ref('marker')} position={[0, 0.83, 0]} renderOrder={20}>
+          <mesh position={[0, 0.12, 0]} material={markerMaterial} renderOrder={20}>
+            <coneGeometry args={[0.055, 0.12, 3]} />
+          </mesh>
+          <mesh position={[0, 0.045, 0]} scale={[0.012, 0.085, 0.012]} material={markerMaterial} renderOrder={20}>
+            <cylinderGeometry args={[1, 1, 1, 6]} />
+          </mesh>
+          <mesh position={[0, -0.02, 0]} material={markerGlowMaterial} renderOrder={20}>
+            <torusGeometry args={[0.055, 0.006, 5, 20]} />
+          </mesh>
+        </group>
+      )}
       <group ref={ref('body')} position={[0, 0.02, 0]}>
         <S material={M.fur} position={[0, 0.17, -0.04]} scale={[0.16, 0.15, 0.21]} />
         <S material={M.belly} position={[0, 0.14, 0.04]} scale={[0.12, 0.11, 0.14]} />

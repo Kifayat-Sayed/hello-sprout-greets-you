@@ -15,6 +15,30 @@ canvas { display: block; touch-action: none; }
 .ui { position: fixed; inset: 0; pointer-events: none; text-shadow: var(--shadow); }
 .ui.story-ui .brand { display: none; }
 .ui.story-ui .bar { top: 116px; padding-top: 12px; }
+.story-rabbit-edge-arrow {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  color: #ffe6b5;
+  opacity: 0;
+  visibility: hidden;
+  filter: drop-shadow(0 0 8px rgba(248, 207, 135, 0.66));
+  transition: opacity 220ms ease, visibility 220ms ease;
+}
+.story-rabbit-edge-arrow svg {
+  width: 28px;
+  height: 28px;
+  overflow: visible;
+  fill: currentColor;
+  animation: rabbit-guide-breathe 2.3s ease-in-out infinite;
+}
+@keyframes rabbit-guide-breathe {
+  0%, 100% { opacity: 0.82; transform: scale(0.94); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
 .ui::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 130px; background: linear-gradient(rgba(20, 40, 50, 0.22), transparent); }
 .bar { position: absolute; top: 72px; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center; padding: clamp(14px, 2.4vw, 28px) clamp(16px, 3vw, 36px); }
 .brand { display: flex; flex-direction: column; gap: 4px; font: 500 italic 22px/1 var(--serif); letter-spacing: 0.01em; }
@@ -52,4 +76,4 @@ canvas { display: block; touch-action: none; }
   .focus-card .pill { width: auto; padding: 0 16px; }
   .journey { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dot, .story-rabbit-edge-arrow svg { animation: none; } }

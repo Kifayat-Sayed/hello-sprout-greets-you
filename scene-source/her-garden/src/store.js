@@ -16,6 +16,7 @@ export const live = {
   pointer: { x: 0, y: -100, z: 0, active: 0 },
   flowerHeads: [],     // [{ x, y, z, type, scale }] — butterflies land on these, clicks pick them
   headSets: {},        // flowerHeads is the union of these (3D flowers + photo flowers)
+  rabbitGuideElement: null,
 }
 export function setHeads(key, list) {
   live.headSets[key] = list
