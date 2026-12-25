@@ -1,6 +1,38 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { ExperienceShell } from "@/components/experience-shell";
+import type { StoryChapter } from "@/lib/story";
+
+export const STORY_CHAPTERS = [
+  {
+    id: "code-sakura",
+    title: "Code Sakura",
+    eyebrow: "01 / THE BEGINNING",
+    description: "A tree of living code opens a path into another world.",
+    scene: "/scenes/code-sakura/code-sakura.html?story=1",
+    hint: "Watch the tree bloom as the camera draws you beneath its canopy.",
+  },
+  {
+    id: "her-garden",
+    title: "Her Garden",
+    eyebrow: "02 / THE DISCOVERY",
+    description: "A quiet valley keeps a little secret among its flowers.",
+    scene: "/scenes/her-garden/index.html?q=low&fx=0&story=1",
+    hint: "Wander through the garden and look for the rabbit.",
+  },
+  {
+    id: "love-words-flower",
+    title: "Love Words Flower",
+    eyebrow: "03 / THE BLOOM",
+    description: "A flower gathers itself from words in many languages.",
+    scene: "/scenes/love-words-flower/index.html?story=1",
+    hint: "The words begin to bloom.",
+  },
+] as const satisfies readonly StoryChapter[];
+
+function StoryPage() {
+  return <ExperienceShell chapters={STORY_CHAPTERS} />;
+}
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -8,7 +40,8 @@ export const Route = createFileRoute("/")({
       { title: "Petals in the Universe — An Interactive Digital Garden" },
       {
         name: "description",
-        content: "Journey through nine living worlds of light, nature, words and bloom.",
+        content:
+          "A guided love story through a blooming sakura tree, a hidden garden letter, and a flower made of words.",
       },
       {
         property: "og:title",
@@ -16,11 +49,12 @@ export const Route = createFileRoute("/")({
       },
       {
         property: "og:description",
-        content: "Journey through nine living worlds of light, nature, words and bloom.",
+        content:
+          "A guided love story through a blooming sakura tree, a hidden garden letter, and a flower made of words.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  component: ExperienceShell,
+  component: StoryPage,
 });

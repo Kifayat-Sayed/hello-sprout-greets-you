@@ -1,31 +1,27 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 
 import { ExperienceShell } from "@/components/experience-shell";
+import { STORY_CHAPTERS } from "@/routes/index";
 
-describe("chapter navigation", () => {
-  afterEach(() => {
-    vi.useRealTimers();
+describe("guided story shell", () => {
+  it("starts with Code Sakura and offers no manual chapter chooser", () => {
+    render(<ExperienceShell chapters={STORY_CHAPTERS} />);
+
+    expect(screen.getByTestId("experience-app")).toHaveAttribute(
+      "data-state",
+      "code-sakura",
+    );
+    expect(screen.getByTitle("Code Sakura")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Begin the story" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /chapters/i })).toBeNull();
   });
 
-  it("advances to the next chapter after its transition", () => {
-    vi.useFakeTimers();
-    render(<ExperienceShell />);
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Enter the experience" }),
-    );
-    expect(
-      screen.getByRole("heading", { name: "I Miss You Universe" }),
-    ).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Next chapter" }));
-    act(() => {
-      vi.advanceTimersByTime(420);
-    });
-
-    expect(
-      screen.getByRole("heading", { name: "Code Sakura" }),
-    ).toBeInTheDocument();
+  it("keeps exactly the three requested scenes in their story order", () => {
+    expect(STORY_CHAPTERS.map((chapter) => chapter.id)).toEqual([
+      "code-sakura",
+      "her-garden",
+      "love-words-flower",
+    ]);
   });
 });

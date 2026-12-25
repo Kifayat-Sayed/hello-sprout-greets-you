@@ -30,3 +30,6 @@ use the editor.
 <!-- LOVABLE:END -->
 
 Keep the chapter metadata in `src/routes/index.tsx`, its interactive shell in `src/components/experience-shell.tsx`, and imported scene documents in `public/scenes/`, so inactive WebGL scenes unload when visitors change chapters.
+
+This project embeds 3D worlds built on Three.js and uses the `3d-game` skill. Before any change to a scene, its rendering, or performance, read that skill, even for small fixes. Why: a scene's renderer, object lifecycle, and frame-time limits require 3D-specific checks.
+Keep editable Garden and Flower scene sources in `scene-source/` and their built documents in `public/scenes/`. Why: preserve the original implementations while isolating inactive WebGL contexts.
