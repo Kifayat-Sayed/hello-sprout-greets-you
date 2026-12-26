@@ -5,6 +5,13 @@ import { heightAt, rng, PATH, distToPath } from '../world/terrain'
 import { live, useValley } from '../store'
 import { getRabbitEdgeArrowPosition, getRabbitProximityMessage, isStoryRabbitAware, stepStoryRabbitInteraction, storyRabbitSideOffset, STORY_RABBIT_T0 } from './storyRabbit'
 import { RABBIT_INTERACTION_CONFIG } from '../../../../src/config/rabbitInteractionConfig'
+import {
+  getCurvedApproachPoint,
+  getRabbitApproachDuration,
+  getRabbitStopTarget,
+  resolveRabbitCinematicFrame,
+  RABBIT_CINEMATIC_TIMING,
+} from '../../../../src/config/rabbitCinematic'
 
 const FURS = [
   { fur: '#f4f1ea', belly: '#ffffff', ear: '#f2b8c0' }, // white
@@ -14,6 +21,17 @@ const FURS = [
 ]
 const STORY_MODE = new URLSearchParams(window.location.search).get('story') === '1'
 const RABBIT_UP = new THREE.Vector3(0, 1, 0)
+const ENVELOPE_BODY = new THREE.Shape()
+ENVELOPE_BODY.moveTo(-0.22, -0.13)
+ENVELOPE_BODY.lineTo(0.22, -0.13)
+ENVELOPE_BODY.lineTo(0.22, 0.13)
+ENVELOPE_BODY.lineTo(-0.22, 0.13)
+ENVELOPE_BODY.closePath()
+const ENVELOPE_FLAP = new THREE.Shape()
+ENVELOPE_FLAP.moveTo(-0.21, 0.12)
+ENVELOPE_FLAP.lineTo(0, -0.02)
+ENVELOPE_FLAP.lineTo(0.21, 0.12)
+ENVELOPE_FLAP.lineTo(-0.21, 0.12)
 
 function setDataVisible(element, visible) {
   if (!element) return
@@ -47,14 +65,24 @@ function Rabbit({ seed, t0, interactive = false }) {
       towardVisitor: new THREE.Vector3(), screenPos: new THREE.Vector3(), cameraLocal: new THREE.Vector3(),
       markerWorldPos: new THREE.Vector3(), trailDummy: new THREE.Object3D(), proximityMessage: '',
       edgePosition: { x: 0, y: 0, angleDegrees: 0 },
+      storyActive: false, storyStart: new THREE.Vector2(x, z), storyTarget: new THREE.Vector2(x, z),
+      storyPoint: { x, z }, storyTargetPoint: { x, z }, storyBend: seed % 2 ? 0.9 : -0.9,
+      storyNoticeLift: 0,
       hopLen: 0.55 + R() * 0.3, pace: 0.42 + R() * 0.12, scale: 1.15 + R() * 0.3, t0,
     }
   }, [seed, t0, R])
+  const cinematicFrame = useMemo(() => ({ stage: 'locating', elapsed: 0, progress: 0 }), [])
+  const envelopeBodyGeometry = useMemo(() => new THREE.ShapeGeometry(ENVELOPE_BODY), [])
+  const envelopeFlapGeometry = useMemo(() => new THREE.ShapeGeometry(ENVELOPE_FLAP), [])
 
   useEffect(() => {
     if (!interactive || !STORY_MODE) return
     const onMessage = (event) => {
       if (event.source !== window.parent || event.origin !== window.location.origin) return
+      if (event.data?.type === 'story:find-rabbit') {
+        live.rabbitCinematic.requested = true
+        return
+      }
       if (event.data?.type !== 'story:interact-rabbit' || !st.interaction.available) return
       st.interacting = true
       st.interaction.available = false
@@ -64,7 +92,17 @@ function Rabbit({ seed, t0, interactive = false }) {
       st.timer = 1
     }
     window.addEventListener('message', onMessage)
-    return () => window.removeEventListener('message', onMessage)
+    return () => {
+      window.removeEventListener('message', onMessage)
+      live.rabbitNear = false
+      live.rabbitCinematic.requested = false
+      live.rabbitCinematic.started = false
+      live.rabbitCinematic.startedAt = 0
+      live.rabbitCinematic.stage = 'locating'
+      live.rabbitCinematic.stageElapsed = 0
+      live.rabbitCinematic.stageProgress = 0
+      live.rabbitCinematic.promptSent = false
+    }
   }, [interactive, st])
 
   const pickGoal = () => {
@@ -110,89 +148,177 @@ function Rabbit({ seed, t0, interactive = false }) {
     st.rabbitPos.set(st.x, heightAt(st.x, st.z), st.z)
     const visitorDistance = st.rabbitPos.distanceTo(camera.position)
     const visitorNear = interactive && isStoryRabbitAware(visitorDistance)
-    if (interactive && visitorNear) {
-      if (st.state !== 'hop' && st.state !== 'turn' && st.state !== 'pause') {
-        st.state = 'look'
-        st.timer = 1
-      }
-      const desiredYaw = Math.atan2(camera.position.x - st.x, camera.position.z - st.z)
-      const yawDelta = Math.atan2(Math.sin(desiredYaw - st.yaw), Math.cos(desiredYaw - st.yaw))
-      if (st.state !== 'hop' && st.state !== 'turn') st.yaw += yawDelta * Math.min(1, dt * 4)
-      st.headYawT = 0
-      st.headPitchT = -0.06
-      st.earT = 0.12 + Math.sin(t * 3) * 0.08
-    } else {
-      st.timer -= dt
-    }
-    if (st.interacting) {
+    const sequence = live.rabbitCinematic
+    if (interactive && STORY_MODE && !st.interacting && !sequence.started && (sequence.requested || visitorNear)) {
+      sequence.started = true
+      sequence.requested = false
+      sequence.startedAt = t
+      sequence.approachSeconds = getRabbitApproachDuration(visitorDistance)
+      sequence.stage = 'rabbit-notices'
+      sequence.stageElapsed = 0
+      sequence.stageProgress = 0
+      sequence.promptSent = false
+      st.storyActive = true
+      st.storyNoticeLift = st.state === 'hop' ? Math.sin(Math.PI * Math.min(st.hopT, 1)) * 0.22 : 0
+      st.storyStart.set(st.x, st.z)
+      st.storyTarget.set(st.x, st.z)
+      st.timer = 999
       st.state = 'look'
-      st.timer = 1
+      st.headYawT = 0
+      st.headPitchT = -0.03
+      st.earT = 0.16
     }
+
     let bodyPitch = 0, lift = 0, legF = 0, legB = 0, breathe = Math.sin(t * 2.4 + seed) * 0.015
 
-    if (st.state === 'sit' || st.state === 'look' || st.state === 'sniff' || st.state === 'hide') {
-      if (st.timer < 0) {
-        const roll = R()
-        if (st.state === 'hide' || roll < 0.35) {
-          pickGoal()
-          st.state = 'turn'
-        } else if (roll < 0.65) {
+    if (st.storyActive && sequence.started) {
+      resolveRabbitCinematicFrame(t - sequence.startedAt, sequence.approachSeconds, cinematicFrame)
+      const previousStage = sequence.stage
+      sequence.stage = cinematicFrame.stage
+      sequence.stageElapsed = cinematicFrame.elapsed
+      sequence.stageProgress = cinematicFrame.progress
+      const wrapper = document.querySelector('[data-scene-wrapper]')
+      if (wrapper && (previousStage !== sequence.stage || wrapper.dataset.rabbitSequenceStage !== sequence.stage)) {
+        wrapper.setAttribute('data-rabbit-sequence-stage', sequence.stage)
+      }
+
+      camera.getWorldDirection(st.visitorForward).setY(0).normalize()
+      getRabbitStopTarget(
+        camera.position.x,
+        camera.position.z,
+        st.visitorForward.x,
+        st.visitorForward.z,
+        RABBIT_CINEMATIC_TIMING.stopDistance,
+        st.storyTargetPoint,
+      )
+      const targetDamping = 1 - Math.exp(-1.5 * dt)
+      st.storyTarget.x = THREE.MathUtils.lerp(st.storyTarget.x, st.storyTargetPoint.x, targetDamping)
+      st.storyTarget.y = THREE.MathUtils.lerp(st.storyTarget.y, st.storyTargetPoint.z, targetDamping)
+
+      if (sequence.stage === 'rabbit-approaches') {
+        const progress = cinematicFrame.progress * cinematicFrame.progress * (3 - 2 * cinematicFrame.progress)
+        getCurvedApproachPoint(
+          st.storyStart.x,
+          st.storyStart.y,
+          st.storyTarget.x,
+          st.storyTarget.y,
+          progress,
+          st.storyBend,
+          st.storyPoint,
+        )
+        st.x = st.storyPoint.x
+        st.z = st.storyPoint.z
+        const hop = Math.sin(progress * Math.PI * 4)
+        lift = Math.pow(Math.max(0, hop), 1.35) * 0.23
+        bodyPitch = hop * 0.23
+        legB = Math.max(0, hop) * 0.8
+        legF = -Math.max(0, hop) * 0.55
+        st.earT = -0.28 * hop
+      } else if (sequence.stage === 'rabbit-notices') {
+        const notice = cinematicFrame.progress * cinematicFrame.progress * (3 - 2 * cinematicFrame.progress)
+        lift = st.storyNoticeLift * (1 - notice)
+        bodyPitch = (1 - notice) * 0.14
+      } else if (sequence.stage !== 'rabbit-notices') {
+        const settle = 1 - Math.exp(-2.8 * dt)
+        st.x = THREE.MathUtils.lerp(st.x, st.storyTarget.x, settle)
+        st.z = THREE.MathUtils.lerp(st.z, st.storyTarget.y, settle)
+      }
+
+      const desiredYaw = Math.atan2(camera.position.x - st.x, camera.position.z - st.z)
+      const yawDelta = Math.atan2(Math.sin(desiredYaw - st.yaw), Math.cos(desiredYaw - st.yaw))
+      st.yaw += yawDelta * (1 - Math.exp(-3.2 * dt))
+      st.headYawT = 0
+      st.headPitchT = sequence.stage === 'rabbit-presents-letter' || sequence.stage === 'letter-prompt' ? 0.32 : -0.03
+      st.earT += (0.12 + Math.sin(t * 2.7) * 0.055 - st.earT) * (1 - Math.exp(-2.4 * dt))
+      st.sniff = 0
+      st.state = sequence.stage === 'rabbit-approaches' ? 'hop' : 'look'
+
+      if (sequence.stage === 'letter-prompt' && !sequence.promptSent) {
+        sequence.promptSent = true
+        window.parent.postMessage({ type: 'story:letter-prompt-ready' }, window.location.origin)
+      }
+    } else {
+      if (st.interacting) {
+        st.state = 'look'
+        st.timer = 1
+      } else if (interactive && visitorNear) {
+        if (st.state !== 'hop' && st.state !== 'turn' && st.state !== 'pause') {
           st.state = 'look'
-          st.headYawT = (R() - 0.5) * 1.6
-          st.timer = 1.2 + R() * 1.8
-        } else if (roll < 0.85) {
-          st.state = 'sniff'
-          st.timer = 1.5 + R() * 2
-        } else {
-          st.state = 'sit'
-          st.timer = 1.5 + R() * 3
+          st.timer = 1
         }
-        if (st.hiding && st.state === 'turn') {}
+        const desiredYaw = Math.atan2(camera.position.x - st.x, camera.position.z - st.z)
+        const yawDelta = Math.atan2(Math.sin(desiredYaw - st.yaw), Math.cos(desiredYaw - st.yaw))
+        if (st.state !== 'hop' && st.state !== 'turn') st.yaw += yawDelta * Math.min(1, dt * 4)
+        st.headYawT = 0
+        st.headPitchT = -0.06
+        st.earT = 0.12 + Math.sin(t * 3) * 0.08
+      } else {
+        st.timer -= dt
       }
-      st.headPitchT = st.state === 'sniff' ? 0.55 : 0
-      if (st.state !== 'look') st.headYawT *= 0.98
-      st.sniff = st.state === 'sniff' ? Math.sin(t * 28) * 0.012 : 0
-      // ears: mostly up, swivel and twitch now and then
-      if (R() < dt * 0.6) st.earT = (R() - 0.5) * 0.9
-      st.earT *= 0.995
-    } else if (st.state === 'turn') {
-      const want = Math.atan2(st.goal.x - st.x, st.goal.y - st.z)
-      let d = want - st.yaw
-      d = Math.atan2(Math.sin(d), Math.cos(d))
-      st.yaw += d * Math.min(1, dt * 4)
-      if (Math.abs(d) < 0.1) {
-        st.state = 'hop'
-        st.hopT = 0
-        st.from.set(st.x, st.z)
-        const dir = new THREE.Vector2(st.goal.x - st.x, st.goal.y - st.z)
-        const L = Math.min(st.hopLen, dir.length())
-        st.to.copy(st.from).add(dir.normalize().multiplyScalar(L))
-      }
-    } else if (st.state === 'hop') {
-      st.hopT += dt / st.pace
-      const k = Math.min(1, st.hopT)
-      const e = k * k * (3 - 2 * k)
-      st.x = THREE.MathUtils.lerp(st.from.x, st.to.x, e)
-      st.z = THREE.MathUtils.lerp(st.from.y, st.to.y, e)
-      lift = Math.sin(Math.PI * k) * 0.22
-      bodyPitch = Math.sin(Math.PI * 2 * k) * 0.28 // push off nose-up, land nose-down
-      legB = Math.sin(Math.PI * k) * 1.1
-      legF = -Math.sin(Math.PI * k) * 0.7
-      st.earT = -0.35 * Math.sin(Math.PI * k)
-      if (k >= 1) {
-        const left = Math.hypot(st.goal.x - st.x, st.goal.y - st.z)
-        if (left < 0.25) {
-          st.state = st.hiding ? 'hide' : 'sit'
-          st.timer = st.hiding ? 4 + R() * 5 : 1.5 + R() * 3
-          if (!st.hiding) st.home.set(THREE.MathUtils.lerp(st.home.x, st.x, 0.3), THREE.MathUtils.lerp(st.home.y, st.z, 0.3))
-        } else {
-          // short pause between hops, then the next one
-          st.state = 'pause'
-          st.timer = 0.08 + R() * 0.25
+
+      if (!st.interacting) {
+        if (st.state === 'sit' || st.state === 'look' || st.state === 'sniff' || st.state === 'hide') {
+          if (st.timer < 0) {
+            const roll = R()
+            if (st.state === 'hide' || roll < 0.35) {
+              pickGoal()
+              st.state = 'turn'
+            } else if (roll < 0.65) {
+              st.state = 'look'
+              st.headYawT = (R() - 0.5) * 1.6
+              st.timer = 1.2 + R() * 1.8
+            } else if (roll < 0.85) {
+              st.state = 'sniff'
+              st.timer = 1.5 + R() * 2
+            } else {
+              st.state = 'sit'
+              st.timer = 1.5 + R() * 3
+            }
+          }
+          st.headPitchT = st.state === 'sniff' ? 0.55 : 0
+          if (st.state !== 'look') st.headYawT *= 0.98
+          st.sniff = st.state === 'sniff' ? Math.sin(t * 28) * 0.012 : 0
+          if (R() < dt * 0.6) st.earT = (R() - 0.5) * 0.9
+          st.earT *= 0.995
+        } else if (st.state === 'turn') {
+          const want = Math.atan2(st.goal.x - st.x, st.goal.y - st.z)
+          let d = want - st.yaw
+          d = Math.atan2(Math.sin(d), Math.cos(d))
+          st.yaw += d * Math.min(1, dt * 4)
+          if (Math.abs(d) < 0.1) {
+            st.state = 'hop'
+            st.hopT = 0
+            st.from.set(st.x, st.z)
+            const dir = new THREE.Vector2(st.goal.x - st.x, st.goal.y - st.z)
+            const L = Math.min(st.hopLen, dir.length())
+            st.to.copy(st.from).add(dir.normalize().multiplyScalar(L))
+          }
+        } else if (st.state === 'hop') {
+          st.hopT += dt / st.pace
+          const k = Math.min(1, st.hopT)
+          const e = k * k * (3 - 2 * k)
+          st.x = THREE.MathUtils.lerp(st.from.x, st.to.x, e)
+          st.z = THREE.MathUtils.lerp(st.from.y, st.to.y, e)
+          lift = Math.sin(Math.PI * k) * 0.22
+          bodyPitch = Math.sin(Math.PI * 2 * k) * 0.28
+          legB = Math.sin(Math.PI * k) * 1.1
+          legF = -Math.sin(Math.PI * k) * 0.7
+          st.earT = -0.35 * Math.sin(Math.PI * k)
+          if (k >= 1) {
+            const left = Math.hypot(st.goal.x - st.x, st.goal.y - st.z)
+            if (left < 0.25) {
+              st.state = st.hiding ? 'hide' : 'sit'
+              st.timer = st.hiding ? 4 + R() * 5 : 1.5 + R() * 3
+              if (!st.hiding) st.home.set(THREE.MathUtils.lerp(st.home.x, st.x, 0.3), THREE.MathUtils.lerp(st.home.y, st.z, 0.3))
+            } else {
+              st.state = 'pause'
+              st.timer = 0.08 + R() * 0.25
+            }
+          }
+        } else if (st.state === 'pause' && st.timer < 0) {
+          st.state = 'turn'
         }
       }
-    } else if (st.state === 'pause') {
-      if (st.timer < 0) st.state = 'turn'
     }
 
     st.headYaw += (st.headYawT - st.headYaw) * Math.min(1, dt * 3)
@@ -202,6 +328,17 @@ function Rabbit({ seed, t0, interactive = false }) {
 
     o.root.position.set(st.x, heightAt(st.x, st.z) + lift, st.z)
     o.root.rotation.y = st.yaw
+    if (o.envelope) {
+      const envelopeVisible = sequence.started && (sequence.stage === 'rabbit-presents-letter' || sequence.stage === 'letter-prompt')
+      o.envelope.visible = envelopeVisible
+      if (envelopeVisible) {
+        const reveal = sequence.stage === 'rabbit-presents-letter'
+          ? THREE.MathUtils.smoothstep(sequence.stageProgress, 0, 1)
+          : 1
+        o.envelope.scale.setScalar(Math.max(0.001, reveal))
+        o.envelope.position.y = 0.46 + Math.sin(t * 1.7) * 0.012
+      }
+    }
     if (o.glow) {
       const guidanceEnabled = interactive && STORY_MODE && useValley.getState().rabbitGuidance && !st.interacting
       const glowT = guidanceEnabled
@@ -378,6 +515,20 @@ function Rabbit({ seed, t0, interactive = false }) {
       )}
       <group ref={ref('root')} scale={st.scale}>
         <pointLight ref={ref('glow')} position={[0, 0.44, 0]} color="#ffd9a8" intensity={0} distance={2.2} decay={2} />
+        {interactive && STORY_MODE && (
+          <group ref={ref('envelope')} position={[0, 0.46, 0.27]} visible={false} scale={0.001}>
+            <mesh geometry={envelopeBodyGeometry}>
+              <meshStandardMaterial color="#f2e7d2" roughness={0.82} side={THREE.DoubleSide} />
+            </mesh>
+            <mesh geometry={envelopeFlapGeometry} position={[0, 0, 0.004]}>
+              <meshStandardMaterial color="#e4d0ad" roughness={0.9} side={THREE.DoubleSide} />
+            </mesh>
+            <mesh position={[0, -0.025, 0.01]}>
+              <circleGeometry args={[0.019, 16]} />
+              <meshStandardMaterial color="#b5864e" roughness={0.7} />
+            </mesh>
+          </group>
+        )}
         <group ref={ref('body')} position={[0, 0.02, 0]}>
           <S material={M.fur} position={[0, 0.17, -0.04]} scale={[0.16, 0.15, 0.21]} />
           <S material={M.belly} position={[0, 0.14, 0.04]} scale={[0.12, 0.11, 0.14]} />

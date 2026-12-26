@@ -46,7 +46,11 @@ describe("the Sapovnela finale", () => {
     sendSceneMessage(container, "Her Garden", "story:garden-ready");
     expect(play).toHaveBeenCalledTimes(1);
     sendSceneMessage(container, "Her Garden", "story:rabbit-near");
-    fireEvent.click(screen.getByRole("button", { name: "Press E or tap to discover it" }));
+    expect(screen.queryByRole("button", { name: "OPEN THE LETTER" })).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "e" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    sendSceneMessage(container, "Her Garden", "story:letter-prompt-ready");
+    fireEvent.click(screen.getByRole("button", { name: "OPEN THE LETTER" }));
 
     const letter = screen.getByRole("dialog");
     finishAnimation(letter, "story-letter-unfold");

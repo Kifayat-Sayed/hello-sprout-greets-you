@@ -1017,22 +1017,22 @@ button:focus-visible {
 .story-rabbit-invitation {
   position: absolute;
   z-index: 8;
-  right: 20px;
+  right: auto;
   bottom: clamp(30px, 7vh, 68px);
-  left: 20px;
+  left: clamp(16px, 4vw, 48px);
   display: grid;
   justify-items: center;
-  gap: 8px;
+  gap: 7px;
   width: fit-content;
-  max-width: min(92vw, 390px);
-  margin: 0 auto;
-  padding: 14px 23px 15px;
-  border: 1px solid oklch(0.97 0.02 85 / 0.28);
-  border-radius: 18px;
-  background: oklch(0.13 0.025 300 / 0.58);
+  max-width: min(88vw, 360px);
+  margin: 0;
+  padding: 14px 20px 13px;
+  border: 1px solid oklch(0.92 0.07 82 / 0.48);
+  border-radius: 17px;
+  background: linear-gradient(135deg, oklch(0.21 0.035 42 / 0.76), oklch(0.14 0.025 300 / 0.68));
   color: var(--universe-cream);
   text-align: center;
-  box-shadow: 0 20px 70px oklch(0.08 0.02 300 / 0.34);
+  box-shadow: 0 12px 42px oklch(0.08 0.02 300 / 0.38), 0 0 24px oklch(0.8 0.12 80 / 0.13);
   backdrop-filter: blur(16px);
   animation: story-rise 650ms cubic-bezier(0.2, 0.7, 0.15, 1) both;
 }
@@ -1044,25 +1044,55 @@ button:focus-visible {
   animation: story-sparkle 2.8s ease-in-out infinite;
 }
 
+.story-invitation-envelope {
+  width: 31px;
+  height: 24px;
+  fill: none;
+  stroke: var(--story-gold);
+  stroke-width: 1.35;
+  filter: drop-shadow(0 0 6px oklch(0.86 0.12 82 / 0.48));
+  animation: story-sparkle 2.8s ease-in-out infinite;
+}
+
 .story-rabbit-invitation p {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(19px, 2.4vw, 24px);
+  font-size: clamp(17px, 2.2vw, 22px);
   font-style: italic;
 }
 
 .story-rabbit-invitation button {
   min-height: 44px;
   padding: 7px 4px 2px;
-  border: 0;
-  border-bottom: 1px solid color-mix(in oklch, var(--universe-blush) 72%, transparent);
-  background: transparent;
-  color: var(--universe-cream);
+  padding-right: 14px;
+  padding-left: 14px;
+  border: 1px solid oklch(0.88 0.1 83 / 0.68);
+  border-radius: 999px;
+  background: oklch(0.76 0.11 83 / 0.13);
+  color: oklch(0.96 0.045 84);
   font-family: var(--font-mono);
   font-size: 9px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   cursor: pointer;
+  transition: background 180ms ease, box-shadow 180ms ease;
+}
+
+.story-rabbit-invitation button:hover {
+  background: oklch(0.76 0.11 83 / 0.25);
+  box-shadow: 0 0 18px oklch(0.8 0.12 80 / 0.22);
+}
+
+.story-rabbit-invitation button:focus-visible {
+  outline: 2px solid var(--story-gold);
+  outline-offset: 3px;
+}
+
+.story-invitation-hint {
+  color: color-mix(in oklch, var(--universe-cream) 65%, transparent);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.06em;
 }
 
 .story-final-message {
@@ -1394,6 +1424,14 @@ button:focus-visible {
 }
 
 @media (max-width: 640px) {
+  .story-rabbit-invitation {
+    right: 12px;
+    bottom: max(18px, env(safe-area-inset-bottom));
+    left: 12px;
+    max-width: min(88vw, 350px);
+    padding: 12px 16px 11px;
+  }
+
   .story-chrome {
     gap: 10px 12px;
     padding: 15px 16px 14px;

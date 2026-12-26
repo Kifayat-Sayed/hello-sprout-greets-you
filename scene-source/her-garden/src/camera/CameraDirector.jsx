@@ -177,7 +177,7 @@ export default function CameraDirector() {
     const dt = Math.min(dtRaw, 0.05), t = live.time
     // idle: let the look relax back and drift very slowly forward and around
     const idle = t - s.lastInput
-    if (!s.drag && idle > 5) {
+    if (!s.drag && idle > 5 && !live.rabbitCinematic.started) {
       s.yawT = damp(s.yawT, Math.sin(t * 0.05) * 0.35, 0.4, dt)
       s.pitchT = damp(s.pitchT, -0.04 + Math.sin(t * 0.07) * 0.03, 0.4, dt)
       if (s.intro >= 1 && !useValley.getState().focus) s.pT = Math.min(1, s.pT + dt * 0.0016)

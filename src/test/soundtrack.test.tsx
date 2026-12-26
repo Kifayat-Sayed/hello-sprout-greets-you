@@ -34,7 +34,9 @@ describe("supplied story soundtrack", () => {
     await send("Her Garden", "story:garden-ready");
     expect(play).toHaveBeenCalledTimes(1);
     await send("Her Garden", "story:rabbit-near");
-    fireEvent.click(screen.getByRole("button", { name: "Press E or tap to discover it" }));
+    expect(screen.queryByRole("button", { name: "OPEN THE LETTER" })).not.toBeInTheDocument();
+    await send("Her Garden", "story:letter-prompt-ready");
+    fireEvent.click(screen.getByRole("button", { name: "OPEN THE LETTER" }));
     expect(screen.getByTestId("experience-app")).toHaveAttribute("data-state", "letter-opening");
     expect(container.querySelector("audio")).toBe(audio);
     expect(play).toHaveBeenCalledTimes(1);

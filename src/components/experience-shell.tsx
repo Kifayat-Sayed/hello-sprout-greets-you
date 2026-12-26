@@ -12,7 +12,6 @@ import { Volume2, VolumeX } from "lucide-react";
 import { EXPERIENCE_AUDIO } from "@/config/experienceAudio";
 import { FINAL_MESSAGE_CONFIG } from "@/config/finalMessageConfig";
 import { LETTER_CONFIG } from "@/config/letterConfig";
-import { RABBIT_INTERACTION_CONFIG } from "@/config/rabbitInteractionConfig";
 import {
   EXPERIENCE_STATES,
   transitionExperience,
@@ -76,12 +75,14 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
   const [sakuraLeaving, setSakuraLeaving] = useState(false);
   const [gardenLeaving, setGardenLeaving] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [letterPromptReady, setLetterPromptReady] = useState(false);
   const [letterTextReady, setLetterTextReady] = useState(false);
   const [audioUnavailable, setAudioUnavailable] = useState(false);
   const [finalTitleVisible, setFinalTitleVisible] = useState(false);
   const [finalMessageVisible, setFinalMessageVisible] = useState(false);
   const stateRef = useRef<ExperienceState>(EXPERIENCE_STATES.CODE_SAKURA);
   const startedRef = useRef(false);
+  const letterPromptReadyRef = useRef(false);
   const sakuraFinishedRef = useRef(false);
   const sakuraHandoffStartedRef = useRef(false);
   const closingFinishedRef = useRef(false);
@@ -180,7 +181,12 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
   }, [dispatch, unlockMusic]);
 
   const openLetter = useCallback(() => {
-    if (stateRef.current !== EXPERIENCE_STATES.RABBIT_DISCOVERY) return;
+    if (
+      stateRef.current !== EXPERIENCE_STATES.RABBIT_DISCOVERY ||
+      !letterPromptReadyRef.current
+    ) return;
+    letterPromptReadyRef.current = false;
+    setLetterPromptReady(false);
     gardenFrameRef.current?.contentWindow?.postMessage(
       { type: "story:interact-rabbit" },
       window.location.origin,
@@ -230,6 +236,9 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
           dispatch({ type: "RABBIT_AWAY" });
         } else if (type === "story:rabbit-interact") {
           openLetter();
+        } else if (type === "story:letter-prompt-ready") {
+          letterPromptReadyRef.current = true;
+          setLetterPromptReady(true);
         }
         return;
       }
@@ -330,6 +339,7 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
       if (
         event.key.toLowerCase() === "e" &&
         !event.repeat &&
+        letterPromptReadyRef.current &&
         stateRef.current === EXPERIENCE_STATES.RABBIT_DISCOVERY
       ) {
         event.preventDefault();
@@ -585,13 +595,16 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
       {state === EXPERIENCE_STATES.HER_GARDEN && gardenReady && (
         <p className="story-whisper">Wander through the garden. Someone is waiting.</p>
       )}
-      {state === EXPERIENCE_STATES.RABBIT_DISCOVERY && (
+      {state === EXPERIENCE_STATES.RABBIT_DISCOVERY && letterPromptReady && (
         <div className="story-rabbit-invitation" role="group" aria-label="Rabbit invitation">
-          <span className="story-invitation-spark" aria-hidden="true">✧</span>
-          <p>{RABBIT_INTERACTION_CONFIG.promptText}</p>
+          <svg className="story-invitation-envelope" viewBox="0 0 32 24" aria-hidden="true">
+            <path d="M2 5.5 16 15 30 5.5M4 3h24a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" />
+          </svg>
+          <p>A little message has arrived for you...</p>
           <button type="button" onClick={openLetter}>
-            Press E or tap to discover it
+            OPEN THE LETTER
           </button>
+          <span className="story-invitation-hint">Press E or tap to open</span>
         </div>
       )}
 

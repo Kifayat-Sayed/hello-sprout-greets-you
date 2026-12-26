@@ -1,4 +1,4 @@
-import { useValley } from '../store'
+import { live, useValley } from '../store'
 import { setAmbience } from '../audio/ambience'
 import RabbitNavigationOverlay from './RabbitNavigationOverlay'
 
@@ -14,6 +14,11 @@ export default function Overlay() {
   const { started, scrolled, focus, sound, rabbitGuidance, set } = useValley()
   const toggleSound = () => { setAmbience(!sound); set({ sound: !sound }) }
   const toggleFull = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())
+  const toggleRabbitGuidance = () => {
+    const enabled = !rabbitGuidance
+    set({ rabbitGuidance: enabled })
+    if (enabled && STORY_MODE) live.rabbitCinematic.requested = true
+  }
 
   return (
     <div className={STORY_MODE ? 'ui story-ui' : 'ui'}>
@@ -25,7 +30,7 @@ export default function Overlay() {
             type="button"
             aria-label="Find the rabbit"
             aria-pressed={rabbitGuidance}
-            onClick={() => set({ rabbitGuidance: !rabbitGuidance })}
+            onClick={toggleRabbitGuidance}
             data-testid="rabbit-find-control"
           >
             <span className="rabbit-find-title">🐇 FIND THE RABBIT</span>

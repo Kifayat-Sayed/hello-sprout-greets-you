@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { Fragment, useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { heightAt, rng, PATH } from '../world/terrain'
@@ -65,16 +65,388 @@ function wingTexture(p) {
   return t
 }
 
+function wingGeometry() {
+  const geometry = new THREE.PlaneGeometry(1, 1)
+  geometry.translate(0.5, 0, 0)
+  geometry.rotateX(Math.PI / 2)
+  return geometry
+}
+
+function wingMaterial(texture) {
+  return new THREE.MeshStandardMaterial({
+    map: texture,
+    emissiveMap: texture,
+    emissive: '#ffffff',
+    emissiveIntensity: 0.45,
+    transparent: true,
+    alphaTest: 0.4,
+    side: THREE.DoubleSide,
+    roughness: 0.6,
+  })
+}
+
+const FORMATION_PHRASE = '9 12 25 SARHA'
+const FORMATION_FONT_SIZE = 168
+
+function samplePhrasePoints(count) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 1800
+  canvas.height = 280
+  const context = canvas.getContext('2d')
+  if (!context) return Array.from({ length: count }, () => ({ x: 0, y: 0 }))
+
+  context.font = `600 ${FORMATION_FONT_SIZE}px Georgia, serif`
+  context.textBaseline = 'alphabetic'
+  context.fillStyle = '#ffffff'
+  const glyphs = []
+  let totalWidth = 0
+  for (const character of FORMATION_PHRASE) {
+    const advance = character === ' ' ? 72 : context.measureText(character).width + 13
+    glyphs.push({ character, start: totalWidth, end: totalWidth + advance })
+    totalWidth += advance
+  }
+  const left = (canvas.width - totalWidth) / 2
+  const baseline = 218
+  let cursor = left
+  for (const glyph of glyphs) {
+    if (glyph.character !== ' ') context.fillText(glyph.character, cursor, baseline)
+    cursor += glyph.end - glyph.start
+  }
+
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+  const visibleGlyphs = glyphs.filter((glyph) => glyph.character !== ' ')
+  const baseQuota = Math.floor(count / visibleGlyphs.length)
+  const extra = count % visibleGlyphs.length
+  const points = []
+
+  visibleGlyphs.forEach((glyph, glyphIndex) => {
+    const startX = Math.floor(left + glyph.start)
+    const endX = Math.ceil(left + glyph.end - 13)
+    const candidates = []
+    for (let y = 24; y < 258; y += 5) {
+      for (let x = startX; x < endX; x += 5) {
+        const alphaIndex = (y * canvas.width + x) * 4 + 3
+        if (pixels[alphaIndex] > 64) candidates.push({ x, y })
+      }
+    }
+
+    const quota = baseQuota + (glyphIndex < extra ? 1 : 0)
+    const chosen = []
+    const nearest = new Float32Array(candidates.length)
+    nearest.fill(Number.POSITIVE_INFINITY)
+    let selectedIndex = candidates.findIndex((point) => point.y < baseline - FORMATION_FONT_SIZE * 0.4)
+    if (selectedIndex < 0) selectedIndex = Math.floor(candidates.length / 2)
+
+    for (let selection = 0; selection < quota && candidates.length > 0; selection += 1) {
+      const selected = candidates[selectedIndex]
+      if (!selected) break
+      chosen.push(selected)
+      let nextIndex = 0
+      let farthestDistance = -1
+      for (let candidateIndex = 0; candidateIndex < candidates.length; candidateIndex += 1) {
+        const candidate = candidates[candidateIndex]
+        if (!candidate) continue
+        const dx = candidate.x - selected.x
+        const dy = candidate.y - selected.y
+        const distance = dx * dx + dy * dy
+        if (distance < nearest[candidateIndex]) nearest[candidateIndex] = distance
+        if (nearest[candidateIndex] > farthestDistance) {
+          farthestDistance = nearest[candidateIndex]
+          nextIndex = candidateIndex
+        }
+      }
+      selectedIndex = nextIndex
+    }
+
+    for (const point of chosen) {
+      points.push({
+        x: (point.x - canvas.width / 2) / totalWidth,
+        y: (baseline - point.y - FORMATION_FONT_SIZE * 0.48) / FORMATION_FONT_SIZE,
+      })
+    }
+  })
+
+  return points.slice(0, count)
+}
+
+const clamp01 = (value) => Math.max(0, Math.min(1, value))
+const smoothStep = (value) => value * value * (3 - 2 * value)
+
+function createFormationStates(count, points) {
+  return Array.from({ length: count }, (_, index) => {
+    const random = rng(991 + index * 73)
+    const point = points[index] || { x: 0, y: 0 }
+    return {
+      random,
+      pattern: [1, 0, 4, 2, 0, 1, 0, 5][index % 8] ?? 0,
+      phase: random() * Math.PI * 2,
+      frequency: 7.8 + random() * 4.7,
+      size: 0.19 + random() * 0.055,
+      normalizedX: point.x,
+      normalizedY: point.y,
+      start: new THREE.Vector3(),
+      staging: new THREE.Vector3(),
+      target: new THREE.Vector3(),
+      position: new THREE.Vector3(),
+      previous: new THREE.Vector3(),
+    }
+  })
+}
+
+function composeWingMatrix(root, wing, left, angle) {
+  wing.position.set(0, 0, 0)
+  wing.rotation.set(0, 0, left ? angle : -angle)
+  wing.scale.set(left ? 0.5 : -0.5, 1, 0.5)
+  wing.updateMatrix()
+  return wing.matrix
+}
+
+export function StoryButterflyFormation({ count = 80 }) {
+  const { camera, size } = useThree()
+  const rootRef = useRef()
+  const bodyRef = useRef()
+  const antennaRef = useRef()
+  const leftWingRefs = useRef([])
+  const rightWingRefs = useRef([])
+  const wingObject = useMemo(() => new THREE.Object3D(), [])
+  const rootObject = useMemo(() => new THREE.Object3D(), [])
+  const antennaObject = useMemo(() => new THREE.Object3D(), [])
+  const leftAntennaMatrix = useMemo(() => new THREE.Matrix4(), [])
+  const rightAntennaMatrix = useMemo(() => new THREE.Matrix4(), [])
+  const rootMatrix = useMemo(() => new THREE.Matrix4(), [])
+  const leftMatrix = useMemo(() => new THREE.Matrix4(), [])
+  const rightMatrix = useMemo(() => new THREE.Matrix4(), [])
+  const pointMask = useMemo(() => samplePhrasePoints(count), [count])
+  const butterflies = useMemo(() => createFormationStates(count, pointMask), [count, pointMask])
+  const groups = useMemo(() => {
+    const result = Array.from({ length: PATTERNS.length }, () => [])
+    butterflies.forEach((butterfly, index) => result[butterfly.pattern]?.push(index))
+    return result
+  }, [butterflies])
+  const wingGeo = useMemo(() => wingGeometry(), [])
+  const textures = useMemo(() => PATTERNS.map((pattern) => wingTexture(pattern)), [])
+  const materials = useMemo(() => textures.map((texture) => wingMaterial(texture)), [textures])
+  const bodyGeo = useMemo(() => new THREE.CapsuleGeometry(0.035, 0.32, 4, 8), [])
+  const antennaGeo = useMemo(() => new THREE.CylinderGeometry(0.004, 0.004, 0.22, 3), [])
+  const bodyMaterial = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2a2018', roughness: 0.8 }), [])
+  const antennaMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: '#1a1410' }), [])
+  const anchor = useMemo(() => ({
+    initialized: false,
+    center: new THREE.Vector3(),
+    forward: new THREE.Vector3(),
+    right: new THREE.Vector3(),
+    up: new THREE.Vector3(),
+    viewWidth: 0,
+    viewHeight: 0,
+    depth: 22,
+    messengerStart: new THREE.Vector3(),
+    messengerEnd: new THREE.Vector3(),
+    messengerControlOne: new THREE.Vector3(),
+    messengerControlTwo: new THREE.Vector3(),
+    messengerA: new THREE.Vector3(),
+    messengerB: new THREE.Vector3(),
+  }), [])
+  const messengerIndex = Math.floor(count * 0.82)
+
+  useEffect(() => () => {
+    wingGeo.dispose()
+    bodyGeo.dispose()
+    antennaGeo.dispose()
+    bodyMaterial.dispose()
+    antennaMaterial.dispose()
+    materials.forEach((material) => material.dispose())
+    textures.forEach((texture) => texture.dispose())
+  }, [antennaGeo, antennaMaterial, bodyGeo, bodyMaterial, materials, textures, wingGeo])
+
+  useFrame(() => {
+    const sequence = live.rabbitCinematic
+    const stage = sequence.stage
+    const isActive = sequence.started && stage !== 'locating' && stage !== 'rabbit-notices' && stage !== 'rabbit-approaches' && stage !== 'rabbit-settles'
+    const group = rootRef.current
+    if (group) group.visible = isActive
+    if (!isActive) return
+
+    if (!anchor.initialized && stage === 'butterflies-emerge') {
+      camera.updateMatrixWorld(true)
+      camera.getWorldDirection(anchor.forward).normalize()
+      anchor.right.crossVectors(anchor.forward, camera.up).normalize()
+      anchor.up.set(0, 1, 0).applyQuaternion(camera.quaternion).normalize()
+      anchor.depth = 22
+      const fov = camera instanceof THREE.PerspectiveCamera ? camera.fov : 55
+      anchor.viewWidth = 2 * Math.tan((fov * Math.PI) / 360) * anchor.depth * (size.width / Math.max(size.height, 1)) * 0.82
+      anchor.viewHeight = anchor.viewWidth * 0.26
+      anchor.center.copy(camera.position).addScaledVector(anchor.forward, anchor.depth).addScaledVector(anchor.up, 5.1)
+      anchor.initialized = true
+      for (const [index, butterfly] of butterflies.entries()) {
+        const angle = butterfly.random() * Math.PI * 2
+        const radius = 4 + butterfly.random() * 11
+        const startX = camera.position.x + Math.cos(angle) * radius
+        const startZ = camera.position.z + Math.sin(angle) * radius
+        butterfly.start.set(startX, heightAt(startX, startZ) + 0.55 + butterfly.random() * 1.2, startZ)
+        butterfly.position.copy(butterfly.start)
+        butterfly.previous.copy(butterfly.start)
+        butterfly.target.copy(anchor.center)
+          .addScaledVector(anchor.right, butterfly.normalizedX * anchor.viewWidth)
+          .addScaledVector(anchor.up, butterfly.normalizedY * anchor.viewHeight)
+        butterfly.staging.copy(butterfly.start).lerp(butterfly.target, 0.58)
+          .addScaledVector(anchor.up, 1.2 + butterfly.random() * 0.8)
+          .addScaledVector(anchor.right, (butterfly.random() - 0.5) * 1.1)
+        if (index === messengerIndex) anchor.messengerStart.copy(butterfly.target)
+      }
+      document.querySelector('[data-scene-wrapper]')?.setAttribute('data-butterfly-formation', FORMATION_PHRASE)
+    }
+
+    if (!anchor.initialized) return
+    const progress = sequence.stageProgress
+    const activeAntenna = antennaRef.current
+    const activeBody = bodyRef.current
+    if (!activeAntenna || !activeBody) return
+
+    for (const butterfly of butterflies) butterfly.previous.copy(butterfly.position)
+
+    const messengerInFlight = stage === 'messenger-butterfly-approaches'
+    if (messengerInFlight) {
+      const messenger = butterflies[messengerIndex]
+      if (messenger) {
+        camera.getWorldDirection(anchor.forward).normalize()
+        anchor.right.crossVectors(anchor.forward, camera.up).normalize()
+        anchor.up.set(0, 1, 0).applyQuaternion(camera.quaternion).normalize()
+        anchor.messengerEnd.copy(camera.position)
+          .addScaledVector(anchor.forward, 1.35)
+          .addScaledVector(anchor.up, 0.16)
+          .addScaledVector(anchor.right, 0.28)
+        anchor.messengerControlOne.copy(anchor.messengerStart).lerp(anchor.messengerEnd, 0.28)
+          .addScaledVector(anchor.up, 5.2)
+          .addScaledVector(anchor.right, -0.8)
+        anchor.messengerControlTwo.copy(anchor.messengerStart).lerp(anchor.messengerEnd, 0.78)
+          .addScaledVector(anchor.up, 2.8)
+          .addScaledVector(anchor.right, 0.45)
+        const flight = smoothStep(clamp01(progress / 0.78))
+        const inverse = 1 - flight
+        anchor.messengerA.copy(anchor.messengerStart).multiplyScalar(inverse ** 3)
+          .addScaledVector(anchor.messengerControlOne, 3 * inverse ** 2 * flight)
+          .addScaledVector(anchor.messengerControlTwo, 3 * inverse * flight ** 2)
+          .addScaledVector(anchor.messengerEnd, flight ** 3)
+        messenger.position.copy(anchor.messengerA)
+      }
+    } else if (stage === 'rabbit-presents-letter' || stage === 'letter-prompt') {
+      const messenger = butterflies[messengerIndex]
+      if (messenger) {
+        camera.getWorldDirection(anchor.forward).normalize()
+        anchor.right.crossVectors(anchor.forward, camera.up).normalize()
+        anchor.up.set(0, 1, 0).applyQuaternion(camera.quaternion).normalize()
+        anchor.messengerEnd.copy(camera.position)
+          .addScaledVector(anchor.forward, 1.35)
+          .addScaledVector(anchor.up, 0.16)
+          .addScaledVector(anchor.right, 0.28)
+        messenger.position.copy(anchor.messengerEnd)
+          .addScaledVector(anchor.up, Math.sin(live.time * 2.1 + messenger.phase) * 0.035)
+      }
+    }
+
+    for (const [index, butterfly] of butterflies.entries()) {
+      if (stage === 'butterflies-emerge') {
+        const delay = (index % 9) * 0.045
+        const local = smoothStep(clamp01((progress - delay) / (1 - delay)))
+        butterfly.position.copy(butterfly.start).lerp(butterfly.staging, local)
+        butterfly.position.addScaledVector(anchor.up, Math.sin(local * Math.PI) * (0.25 + (index % 4) * 0.09))
+      } else if (stage === 'butterflies-form-text') {
+        const delay = (index / Math.max(count - 1, 1)) * 0.46
+        const local = smoothStep(clamp01((progress - delay) / (1 - delay)))
+        butterfly.position.copy(butterfly.staging).lerp(butterfly.target, local)
+        butterfly.position.addScaledVector(anchor.up, Math.sin(live.time * 2.2 + butterfly.phase) * 0.035)
+      } else if (stage !== 'messenger-butterfly-approaches' && stage !== 'rabbit-presents-letter' && stage !== 'letter-prompt') {
+        butterfly.position.copy(butterfly.target)
+          .addScaledVector(anchor.up, Math.sin(live.time * 2.1 + butterfly.phase) * 0.035)
+          .addScaledVector(anchor.right, Math.sin(live.time * 1.5 + butterfly.phase * 0.7) * 0.018)
+      }
+
+      const dx = butterfly.position.x - butterfly.previous.x
+      const dy = butterfly.position.y - butterfly.previous.y
+      const dz = butterfly.position.z - butterfly.previous.z
+      const speed = Math.hypot(dx, dy, dz)
+      const yaw = speed > 0.001 ? Math.atan2(dx, dz) : Math.sin(live.time * 0.2 + butterfly.phase) * 0.08
+      const flap = 0.25 + 1.05 * (0.5 + 0.5 * Math.sin(live.time * butterfly.frequency + butterfly.phase))
+      const waveRoll = Math.sin(live.time * 0.65 + butterfly.phase) * 0.08
+      let scale = butterfly.size
+
+      if (index === messengerIndex && !messengerInFlight && (stage === 'rabbit-presents-letter' || stage === 'letter-prompt')) {
+        scale = 0.44
+      }
+      if (index === messengerIndex && messengerInFlight) {
+        scale = 0.2 + 0.24 * smoothStep(clamp01(progress / 0.78))
+      }
+      rootObject.position.copy(butterfly.position)
+      rootObject.rotation.set(-dy * 0.22, yaw, waveRoll, 'YXZ')
+      rootObject.scale.setScalar(scale)
+      rootObject.updateMatrix()
+      rootMatrix.copy(rootObject.matrix)
+      activeBody.setMatrixAt(index, rootMatrix)
+
+      const leftLocal = composeWingMatrix(rootObject, wingObject, true, flap)
+      leftMatrix.multiplyMatrices(rootMatrix, leftLocal)
+      const rightLocal = composeWingMatrix(rootObject, wingObject, false, flap)
+      rightMatrix.multiplyMatrices(rootMatrix, rightLocal)
+
+      for (let patternIndex = 0; patternIndex < groups.length; patternIndex += 1) {
+        const indices = groups[patternIndex]
+        const localIndex = indices?.indexOf(index) ?? -1
+        if (localIndex < 0) continue
+        leftWingRefs.current[patternIndex]?.setMatrixAt(localIndex, leftMatrix)
+        rightWingRefs.current[patternIndex]?.setMatrixAt(localIndex, rightMatrix)
+        break
+      }
+
+      for (const side of [-1, 1]) {
+        antennaObject.position.set(side * 0.03, 0.05, 0.2)
+        antennaObject.rotation.set(-0.9, 0, side * 0.35)
+        antennaObject.scale.setScalar(1)
+        antennaObject.updateMatrix()
+        const destination = side === -1 ? leftAntennaMatrix : rightAntennaMatrix
+        destination.multiplyMatrices(rootMatrix, antennaObject.matrix)
+        activeAntenna.setMatrixAt(index * 2 + (side === 1 ? 1 : 0), destination)
+      }
+    }
+
+    for (let patternIndex = 0; patternIndex < groups.length; patternIndex += 1) {
+      if (leftWingRefs.current[patternIndex]) leftWingRefs.current[patternIndex].instanceMatrix.needsUpdate = true
+      if (rightWingRefs.current[patternIndex]) rightWingRefs.current[patternIndex].instanceMatrix.needsUpdate = true
+    }
+    activeBody.instanceMatrix.needsUpdate = true
+    activeAntenna.instanceMatrix.needsUpdate = true
+
+    if ((stage === 'butterflies-form-text' && progress >= 0.98) || stage === 'formation-hold') {
+      document.querySelector('[data-scene-wrapper]')?.setAttribute('data-formation-readable', 'true')
+    }
+  })
+
+  return (
+    <group ref={rootRef} visible={false}>
+      {groups.map((indices, patternIndex) => indices.length > 0 && (
+        <Fragment key={`formation-pattern-${patternIndex}`}>
+          <instancedMesh
+            ref={(mesh) => { leftWingRefs.current[patternIndex] = mesh }}
+            args={[wingGeo, materials[patternIndex], indices.length]}
+            frustumCulled={false}
+          />
+          <instancedMesh
+            ref={(mesh) => { rightWingRefs.current[patternIndex] = mesh }}
+            args={[wingGeo, materials[patternIndex], indices.length]}
+            frustumCulled={false}
+          />
+        </Fragment>
+      ))}
+      <instancedMesh ref={bodyRef} args={[bodyGeo, bodyMaterial, count]} frustumCulled={false} />
+      <instancedMesh ref={antennaRef} args={[antennaGeo, antennaMaterial, count * 2]} frustumCulled={false} />
+    </group>
+  )
+}
+
 function Butterfly({ seed, home }) {
   const root = useRef(), lw = useRef(), rw = useRef(), body = useRef()
   const p = PATTERNS[seed % PATTERNS.length]
   const tex = useMemo(() => wingTexture(p), [p])
-  const wingGeo = useMemo(() => {
-    const g = new THREE.PlaneGeometry(1, 1)
-    g.translate(0.5, 0, 0) // hinge at the body
-    g.rotateX(Math.PI / 2) // forewing toward the head (+z)
-    return g
-  }, [])
+  const wingGeo = useMemo(() => wingGeometry(), [])
   const st = useMemo(() => {
     const R = rng(seed * 13 + 1)
     const start = PATH.getPointAt(home)
@@ -169,7 +541,7 @@ function Butterfly({ seed, home }) {
     rw.current.rotation.z = -lw.current.rotation.z
   })
 
-  const mat = useMemo(() => new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: 0.45, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.6 }), [tex])
+  const mat = useMemo(() => wingMaterial(tex), [tex])
   return (
     <group ref={root} scale={st.size * 1.15}>
       <group ref={lw}><mesh geometry={wingGeo} material={mat} scale={[0.5, 1, 0.5]} castShadow /></group>

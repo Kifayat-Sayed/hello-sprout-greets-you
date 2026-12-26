@@ -6,7 +6,7 @@ import { Terrain, Grass, SpriteFlowers, LeafSprites, SpriteScale, Sky, Clouds, S
 import { Pollen, DriftingPetals, LightRays } from './world/Atmosphere'
 import Flowers from './flowers/Flowers'
 import PhotoFlowers from './garden/PhotoFlowers'
-import Butterflies from './creatures/Butterflies'
+import Butterflies, { StoryButterflyFormation } from './creatures/Butterflies'
 import Rabbits from './creatures/Rabbits'
 import CameraDirector from './camera/CameraDirector'
 import { windUniforms } from './shaders/wind'
@@ -83,6 +83,7 @@ export default function World({ quality = 'high' }) {
       <Suspense fallback={null}><PhotoFlowers quality={quality} /></Suspense>
       {!REEL && <Rabbits count={STORY_MODE ? 1 : 9} />}
       {!location.search.includes('nob') && <Butterflies count={q.butterflies} />}
+      {!location.search.includes('nob') && STORY_MODE && <StoryButterflyFormation count={80} />}
       <Pollen />
       <DriftingPetals />
       <LightRays />
