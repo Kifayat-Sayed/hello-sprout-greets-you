@@ -21,9 +21,9 @@ export function SpriteScale() {
 }
 
 /* ---------------------------------------------------------------- ground */
-export function Terrain() {
+export function Terrain({ segments = 260 }) {
   const geo = useMemo(() => {
-    const g = new THREE.PlaneGeometry(700, 700, 260, 260)
+    const g = new THREE.PlaneGeometry(700, 700, segments, segments)
     g.rotateX(-Math.PI / 2)
     g.translate(0, 0, -25)
     const p = g.attributes.position, col = new Float32Array(p.count * 3), c = new THREE.Color()
@@ -35,7 +35,7 @@ export function Terrain() {
     g.setAttribute('color', new THREE.BufferAttribute(col, 3))
     g.computeVertexNormals()
     return g
-  }, [])
+  }, [segments])
   return (
     <mesh geometry={geo} receiveShadow>
       <meshStandardMaterial vertexColors roughness={1} metalness={0} />
@@ -80,10 +80,10 @@ const grassFrag = /* glsl */ `
     gl_FragColor = vec4(mix(col, uFog, vFog), 1.0);
   }
 `
-export function Grass({ count = 140000 }) {
+export function Grass({ count = 140000, segments = 4 }) {
   const mesh = useMemo(() => {
     const blade = new THREE.BufferGeometry()
-    const segs = 4, pos = [], idx = []
+    const segs = segments, pos = [], idx = []
     for (let i = 0; i <= segs; i++) {
       const k = i / segs
       pos.push(-0.5, k, 0, 0.5, k, 0)
@@ -116,7 +116,7 @@ export function Grass({ count = 140000 }) {
     m.name = 'Garden grass blades'
     m.frustumCulled = false
     return m
-  }, [count])
+  }, [count, segments])
   return <primitive object={mesh} />
 }
 

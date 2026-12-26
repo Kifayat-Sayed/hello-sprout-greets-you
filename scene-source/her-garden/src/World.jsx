@@ -20,6 +20,7 @@ import DayNightFlowers from './night/DayNightFlowers'
 import RealGrass from './night/RealGrass'
 import { ReelDriver, ReelCamera, updateOverlay } from './night/Reel'
 import * as THREE from 'three'
+import { GARDEN_RENDER_CONFIG } from '../../../src/config/gardenRenderConfig'
 
 const QUALITY = {
   low: { flowers: 0.45, grass: 60000, sprites: 160000, leaves: 90000, butterflies: 14, shadows: 1024, dof: false },
@@ -63,7 +64,7 @@ function Sun({ mapSize }) {
 const FX = new URLSearchParams(window.location.search).get('fx') !== '0' // ?fx=0 turns off post effects (debugging)
 
 export default function World({ quality = 'high' }) {
-  const q = QUALITY[quality] || QUALITY.high
+  const q = { ...(QUALITY[quality] || QUALITY.high), ...(GARDEN_RENDER_CONFIG.quality[quality] || GARDEN_RENDER_CONFIG.quality.high) }
   return (
     <>
       <Clock />
@@ -73,13 +74,13 @@ export default function World({ quality = 'high' }) {
       <Sun mapSize={q.shadows} />
       <Sky />
       <Clouds />
-      <Terrain />
-      <Grass count={REEL ? Math.round(q.grass * 0.5) : q.grass} />
+      <Terrain segments={q.terrainSegments} />
+      <Grass count={REEL ? Math.round(q.grass * 0.5) : q.grass} segments={q.grassSegments} />
       {REEL && !location.search.includes('nog') && <RealGrass />}
       <LeafSprites count={q.leaves} />
       <SpriteFlowers count={q.sprites} />
       {/* hand-built 3D species are now a supporting cast; the photo library leads */}
-      {!REEL && <Flowers density={q.flowers * 0.5} />}
+      {!REEL && <Flowers density={q.flowers * 0.5} farDetailScale={q.farFlowerScale} />}
       <Suspense fallback={null}><PhotoFlowers quality={quality} /></Suspense>
       {!REEL && <Rabbits count={STORY_MODE ? 1 : 9} />}
       {!location.search.includes('nob') && <Butterflies count={q.butterflies} />}

@@ -46,7 +46,7 @@ function flowerMaterial() {
   return m
 }
 
-export default function Flowers({ density = 1 }) {
+export default function Flowers({ density = 1, farDetailScale = GARDEN_RENDER_CONFIG.flowerLod.farGeometryScale }) {
   const material = useMemo(() => flowerMaterial(), [])
   const batches = useMemo(() => {
     const { bySpecies, heads } = layoutFlowers(density)
@@ -80,7 +80,7 @@ export default function Flowers({ density = 1 }) {
       return chunkLists.flatMap((chunkFlowers, chunkIndex) => {
         if (chunkFlowers.length === 0) return []
         const near = makeMesh(1, chunkFlowers.length)
-        const far = makeMesh(GARDEN_RENDER_CONFIG.flowerLod.farGeometryScale, chunkFlowers.length)
+        const far = makeMesh(farDetailScale, chunkFlowers.length)
         const entries = chunkFlowers.map((flower) => {
           dummy.position.set(flower.x, flower.y - 0.02, flower.z)
           dummy.rotation.set(flower.tilt, flower.rot, flower.tilt * 0.6)
@@ -98,7 +98,7 @@ export default function Flowers({ density = 1 }) {
         return [{ key: `${k}-${chunkIndex}`, entries, near, far }]
       })
     })
-  }, [density, material])
+  }, [density, farDetailScale, material])
   const lastLodCamera = useMemo(() => new THREE.Vector3(Infinity, Infinity, Infinity), [])
 
   useFrame(({ camera }) => {

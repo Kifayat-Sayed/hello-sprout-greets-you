@@ -22,6 +22,16 @@ describe("Garden rendering stability", () => {
     expect(GARDEN_RENDER_CONFIG.flowerLod.farGeometryScale).toBeLessThan(1);
     expect(GARDEN_RENDER_CONFIG.flowerLod.updateDistance).toBeGreaterThan(0);
     expect(GARDEN_RENDER_CONFIG.flowerLod.chunkCount).toBeGreaterThan(1);
+
+    const low = GARDEN_RENDER_CONFIG.quality.low;
+    const high = GARDEN_RENDER_CONFIG.quality.high;
+    expect(low.terrainSegments).toBeLessThan(high.terrainSegments);
+    expect(low.grassSegments).toBeLessThan(high.grassSegments);
+    expect(low.photoCardSegments.x * low.photoCardSegments.y).toBeLessThan(
+      high.photoCardSegments.x * high.photoCardSegments.y,
+    );
+    expect(low.photoStemSegments).toBeLessThan(high.photoStemSegments);
+    expect(low.farFlowerScale).toBeLessThan(high.farFlowerScale);
   });
 
   it("uses defined ascending GLSL smoothstep edges in every Garden shader", async () => {

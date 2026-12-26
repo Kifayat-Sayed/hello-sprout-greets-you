@@ -18,6 +18,7 @@ import { windUniforms, windGLSL } from '../shaders/wind'
 import { rng, noise2, heightAt, distToPathFast, PATH } from '../world/terrain'
 import { SUN, FOG } from '../world/Landscape'
 import { setHeads } from '../store'
+import { GARDEN_RENDER_CONFIG } from '../../../../src/config/gardenRenderConfig'
 
 const SPR = Object.fromEntries(atlas.sprites.map((s) => [s.name, s]))
 const rectOf = (s) => [s.x / atlas.width, 1 - (s.y + s.h) / atlas.height, s.w / atlas.width, s.h / atlas.height]
@@ -204,8 +205,8 @@ const stemFrag = /* glsl */ `
 `
 
 /* ------------------------------------------------------------------ meshes */
-function cardMesh(cards, tex, uniforms) {
-  const base = new THREE.PlaneGeometry(1, 1, 2, 6)
+function cardMesh(cards, tex, uniforms, segments) {
+  const base = new THREE.PlaneGeometry(1, 1, segments.x, segments.y)
   base.translate(0.5, 0.5, 0)
   const g = new THREE.InstancedBufferGeometry()
   g.index = base.index
@@ -239,8 +240,8 @@ function cardMesh(cards, tex, uniforms) {
   mesh.frustumCulled = false
   return mesh
 }
-function stemMesh(stems, uniforms) {
-  const base = new THREE.PlaneGeometry(1, 1, 1, 10)
+function stemMesh(stems, uniforms, segments) {
+  const base = new THREE.PlaneGeometry(1, 1, 1, segments)
   base.translate(0.5, 0.5, 0)
   const g = new THREE.InstancedBufferGeometry()
   g.index = base.index
@@ -284,7 +285,11 @@ export default function PhotoFlowers({ quality = 'high' }) {
       uGlow: { value: new THREE.Color('#ffb060').multiplyScalar(0.9) },
     }
     console.info('[garden] photo cards:', cards.length, ' 3D stems:', stems.length)
-    return { cards: cardMesh(cards, tex, uniforms), stems: stemMesh(stems, uniforms) }
+    const geometry = GARDEN_RENDER_CONFIG.quality[quality] || GARDEN_RENDER_CONFIG.quality.high
+    return {
+      cards: cardMesh(cards, tex, uniforms, geometry.photoCardSegments),
+      stems: stemMesh(stems, uniforms, geometry.photoStemSegments),
+    }
   }, [tex, quality])
   useEffect(() => () => setHeads('photo', []), [])
   return (
