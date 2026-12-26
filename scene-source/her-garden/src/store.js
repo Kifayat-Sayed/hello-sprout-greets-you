@@ -6,6 +6,7 @@ export const useValley = create((set) => ({
   scrolled: 0,         // 0..1 journey progress (coarse, for the UI)
   focus: null,         // { name, latin, position } while exploring a flower
   sound: false,
+  rabbitGuidance: true,
   set: (p) => set(p),
 }))
 
@@ -17,6 +18,8 @@ export const live = {
   flowerHeads: [],     // [{ x, y, z, type, scale }] — butterflies land on these, clicks pick them
   headSets: {},        // flowerHeads is the union of these (3D flowers + photo flowers)
   rabbitGuideElement: null,
+  rabbitMarkerElement: null,
+  rabbitDistanceElement: null,
 }
 export function setHeads(key, list) {
   live.headSets[key] = list

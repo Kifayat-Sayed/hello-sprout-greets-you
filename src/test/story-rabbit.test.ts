@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   getRabbitEdgeArrowPosition,
+  getRabbitProximityMessage,
   isStoryRabbitAware,
   stepStoryRabbitInteraction,
   STORY_RABBIT_APPROACH_RADIUS,
@@ -10,6 +11,15 @@ import {
 } from "../../scene-source/her-garden/src/creatures/storyRabbit";
 
 describe("story rabbit discovery", () => {
+  it("changes proximity guidance only at the distance and facing cues it describes", () => {
+    expect(getRabbitProximityMessage(12, 1)).toBe('Follow the little light…')
+    expect(getRabbitProximityMessage(6, 1)).toBe('A little further…')
+    expect(getRabbitProximityMessage(3, 1)).toBe("You're getting closer…")
+    expect(getRabbitProximityMessage(2, 1)).toBe('Right ahead…')
+    expect(getRabbitProximityMessage(2, -1)).toBe('Almost there…')
+    expect(getRabbitProximityMessage(-1, 1)).toBe('')
+  })
+
   it("keeps the rabbit on the garden path and discoverable only when visitors approach", () => {
     expect(STORY_RABBIT_T0).toBeGreaterThan(0);
     expect(STORY_RABBIT_T0).toBeLessThan(0.1);
@@ -86,6 +96,34 @@ describe("story rabbit discovery", () => {
       bottomMargin: 100,
     });
     expect(behind.x).toBeCloseTo(30);
+
+    const projectedDirections = [
+      { ndcX: -0.8, ndcY: 0, behindCamera: false, edge: 'left' },
+      { ndcX: 0.8, ndcY: 0, behindCamera: false, edge: 'right' },
+      { ndcX: 0, ndcY: 0.8, behindCamera: false, edge: 'top' },
+      { ndcX: 0, ndcY: -0.8, behindCamera: false, edge: 'bottom' },
+      { ndcX: 0.8, ndcY: 0, behindCamera: true, edge: 'left' },
+      { ndcX: -0.8, ndcY: 0, behindCamera: true, edge: 'right' },
+    ] as const;
+
+    for (const direction of projectedDirections) {
+      const position = getRabbitEdgeArrowPosition({
+        ...direction,
+        viewportWidth: 400,
+        viewportHeight: 800,
+        horizontalMargin: 30,
+        topMargin: 120,
+        bottomMargin: 100,
+      });
+      expect(position.x).toBeGreaterThanOrEqual(30);
+      expect(position.x).toBeLessThanOrEqual(370);
+      expect(position.y).toBeGreaterThanOrEqual(120);
+      expect(position.y).toBeLessThanOrEqual(700);
+      if (direction.edge === 'left') expect(position.x).toBeCloseTo(30);
+      if (direction.edge === 'right') expect(position.x).toBeCloseTo(370);
+      if (direction.edge === 'top') expect(position.y).toBeCloseTo(120);
+      if (direction.edge === 'bottom') expect(position.y).toBeCloseTo(700);
+    }
   });
 
   it("reuses the provided interaction-state buffer for frame updates", () => {

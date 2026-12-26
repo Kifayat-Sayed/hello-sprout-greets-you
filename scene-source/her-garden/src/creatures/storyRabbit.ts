@@ -11,6 +11,16 @@ export function isStoryRabbitAware(distance: number) {
   return distance < RABBIT_INTERACTION_CONFIG.awarenessRadius
 }
 
+export function getRabbitProximityMessage(distance: number, visitorFacingDot: number) {
+  if (!Number.isFinite(distance) || distance < 0) return ''
+  if (distance > RABBIT_INTERACTION_CONFIG.awarenessRadius) return 'Follow the little light…'
+  if (distance > 4.75) return 'A little further…'
+  if (distance > RABBIT_INTERACTION_CONFIG.interactionRadius) return "You're getting closer…"
+
+  const facingThreshold = Math.cos((RABBIT_INTERACTION_CONFIG.facingAngleThreshold * Math.PI) / 180)
+  return visitorFacingDot >= facingThreshold ? 'Right ahead…' : 'Almost there…'
+}
+
 type RabbitInteractionInput = {
   distance: number
   visitorFacingDot: number

@@ -12,23 +12,20 @@ export const RABBIT_INTERACTION_CONFIG = {
   approachBehaviorEnabled: false,
   promptText: "There’s something waiting for you…",
   navigation: {
-    worldMarker: {
-      maxDistance: 42,
-      fadeStartDistance: 3.3,
-      fadeEndDistance: 12,
-      minOpacity: 0.08,
-      maxOpacity: 0.68,
-      minScale: 0.52,
-      maxScale: 0.9,
-    },
+    markerVerticalOffset: 1.12,
     screenEdge: {
-      horizontalMarginPx: 30,
-      topMarginPx: 136,
-      bottomMarginPx: 124,
+      horizontalMarginPx: 48,
+      topMarginPx: 250,
+      bottomMarginPx: 120,
     },
     environmentalGlow: {
       farIntensity: 0.16,
       nearIntensity: 1.35,
+    },
+    trail: {
+      particleCount: 12,
+      nearOpacity: 0.08,
+      farOpacity: 0.72,
     },
   },
 } as const;

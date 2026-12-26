@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { heightAt, rng, PATH, distToPath } from '../world/terrain'
-import { live } from '../store'
-import { getRabbitEdgeArrowPosition, isStoryRabbitAware, stepStoryRabbitInteraction, storyRabbitSideOffset, STORY_RABBIT_T0 } from './storyRabbit'
+import { live, useValley } from '../store'
+import { getRabbitEdgeArrowPosition, getRabbitProximityMessage, isStoryRabbitAware, stepStoryRabbitInteraction, storyRabbitSideOffset, STORY_RABBIT_T0 } from './storyRabbit'
 import { RABBIT_INTERACTION_CONFIG } from '../../../../src/config/rabbitInteractionConfig'
 
 const FURS = [
@@ -13,6 +13,13 @@ const FURS = [
   { fur: '#e6d2ac', belly: '#f7eedc', ear: '#f0b8b0' }, // cream
 ]
 const STORY_MODE = new URLSearchParams(window.location.search).get('story') === '1'
+const RABBIT_UP = new THREE.Vector3(0, 1, 0)
+
+function setDataVisible(element, visible) {
+  if (!element) return
+  const value = visible ? 'true' : 'false'
+  if (element.dataset.visible !== value) element.dataset.visible = value
+}
 
 /**
  * A procedurally rigged rabbit: body / head / ears / legs / tail are nested pivots animated
@@ -38,7 +45,8 @@ function Rabbit({ seed, t0, interactive = false }) {
       interacting: false, rabbitPos: new THREE.Vector3(),
       rabbitForward: new THREE.Vector3(), visitorForward: new THREE.Vector3(), towardRabbit: new THREE.Vector3(),
       towardVisitor: new THREE.Vector3(), screenPos: new THREE.Vector3(), cameraLocal: new THREE.Vector3(),
-      markerOffset: new THREE.Vector3(0, 0.46, 0), edgePosition: { x: 0, y: 0, angleDegrees: 0 },
+      markerWorldPos: new THREE.Vector3(), trailDummy: new THREE.Object3D(), proximityMessage: '',
+      edgePosition: { x: 0, y: 0, angleDegrees: 0 },
       hopLen: 0.55 + R() * 0.3, pace: 0.42 + R() * 0.12, scale: 1.15 + R() * 0.3, t0,
     }
   }, [seed, t0, R])
@@ -51,6 +59,7 @@ function Rabbit({ seed, t0, interactive = false }) {
       st.interacting = true
       st.interaction.available = false
       live.rabbitNear = false
+      useValley.getState().set({ rabbitGuidance: false })
       st.state = 'look'
       st.timer = 1
     }
@@ -94,13 +103,6 @@ function Rabbit({ seed, t0, interactive = false }) {
     }
     st.goal.set(gx, gz)
   }
-
-  const markerMaterial = useMemo(() => interactive && STORY_MODE ? new THREE.MeshBasicMaterial({
-    color: '#ffe5b2', transparent: true, opacity: 0, depthTest: false, depthWrite: false,
-  }) : null, [interactive])
-  const markerGlowMaterial = useMemo(() => interactive && STORY_MODE ? new THREE.MeshBasicMaterial({
-    color: '#f4c985', transparent: true, opacity: 0, depthTest: false, depthWrite: false,
-  }) : null, [interactive])
 
   useFrame(({ camera, size }, dtRaw) => {
     const dt = Math.min(dtRaw, 0.05), t = live.time, o = r.current
@@ -201,13 +203,14 @@ function Rabbit({ seed, t0, interactive = false }) {
     o.root.position.set(st.x, heightAt(st.x, st.z) + lift, st.z)
     o.root.rotation.y = st.yaw
     if (o.glow) {
-      const glowT = interactive
+      const guidanceEnabled = interactive && STORY_MODE && useValley.getState().rabbitGuidance && !st.interacting
+      const glowT = guidanceEnabled
         ? 1 - THREE.MathUtils.clamp(visitorDistance / RABBIT_INTERACTION_CONFIG.awarenessRadius, 0, 1)
         : 0
-      const targetGlow = interactive
+      const targetGlow = guidanceEnabled
         ? THREE.MathUtils.lerp(RABBIT_INTERACTION_CONFIG.navigation.environmentalGlow.farIntensity, RABBIT_INTERACTION_CONFIG.navigation.environmentalGlow.nearIntensity, glowT)
         : 0
-      o.glow.intensity = THREE.MathUtils.damp(o.glow.intensity, st.interacting ? RABBIT_INTERACTION_CONFIG.navigation.environmentalGlow.nearIntensity : targetGlow, 3.5, dt)
+      o.glow.intensity = THREE.MathUtils.damp(o.glow.intensity, targetGlow, 3.5, dt)
     }
     o.body.rotation.x = -bodyPitch
     o.body.scale.set(1 + breathe, 1 + breathe, 1)
@@ -222,7 +225,8 @@ function Rabbit({ seed, t0, interactive = false }) {
     o.tail.rotation.x = Math.sin(t * 6 + seed) * 0.08
 
     if (interactive && STORY_MODE) {
-      st.rabbitPos.set(st.x, heightAt(st.x, st.z), st.z)
+      o.root.updateMatrixWorld(true)
+      o.root.getWorldPosition(st.rabbitPos)
       const distance = st.rabbitPos.distanceTo(camera.position)
       st.towardRabbit.subVectors(st.rabbitPos, camera.position).setY(0).normalize()
       camera.getWorldDirection(st.visitorForward).setY(0).normalize()
@@ -231,11 +235,27 @@ function Rabbit({ seed, t0, interactive = false }) {
       st.rabbitForward.set(Math.sin(st.yaw), 0, Math.cos(st.yaw))
       const rabbitFacingDot = st.rabbitForward.dot(st.towardVisitor)
 
-      camera.updateMatrixWorld()
-      st.screenPos.copy(st.rabbitPos).add(st.markerOffset).project(camera)
+      camera.updateMatrixWorld(true)
+      st.markerWorldPos.copy(st.rabbitPos).addScaledVector(RABBIT_UP, RABBIT_INTERACTION_CONFIG.navigation.markerVerticalOffset * st.scale)
+      st.screenPos.copy(st.markerWorldPos).project(camera)
       st.cameraLocal.copy(st.rabbitPos).applyMatrix4(camera.matrixWorldInverse)
       const visible = st.cameraLocal.z < 0 && st.screenPos.z >= -1 && st.screenPos.z <= 1 &&
         Math.abs(st.screenPos.x) <= 1 && Math.abs(st.screenPos.y) <= 1
+      const guidanceEnabled = useValley.getState().rabbitGuidance && !st.interacting
+      const marker = live.rabbitMarkerElement
+      setDataVisible(marker, guidanceEnabled && visible)
+      if (marker && guidanceEnabled && visible) {
+        marker.style.left = `${((st.screenPos.x + 1) * size.width) / 2}px`
+        marker.style.top = `${((1 - st.screenPos.y) * size.height) / 2}px`
+      }
+
+      const message = getRabbitProximityMessage(distance, visitorFacingDot)
+      const messageElement = live.rabbitDistanceElement
+      if (message !== st.proximityMessage) {
+        st.proximityMessage = message
+        if (messageElement) messageElement.textContent = message
+      }
+      setDataVisible(messageElement, guidanceEnabled && message.length > 0)
 
       if (!st.interacting) {
         const previousAvailability = st.interaction.available
@@ -260,26 +280,19 @@ function Rabbit({ seed, t0, interactive = false }) {
         }
       }
 
-      const marker = RABBIT_INTERACTION_CONFIG.navigation.worldMarker
-      const markerBlend = THREE.MathUtils.smoothstep(distance, marker.fadeStartDistance, marker.fadeEndDistance)
-      markerMaterial.opacity = st.interacting || st.interaction.available || distance > marker.maxDistance
-        ? 0
-        : THREE.MathUtils.lerp(marker.minOpacity, marker.maxOpacity, markerBlend)
-      markerGlowMaterial.opacity = markerMaterial.opacity * 0.22
-      if (o.marker) {
-        o.marker.visible = markerMaterial.opacity > 0
-        o.marker.position.y = 0.83 + Math.sin(t * 1.7 + seed) * 0.045
-        o.marker.scale.setScalar(THREE.MathUtils.lerp(marker.minScale, marker.maxScale, markerBlend))
-      }
-
       const guide = live.rabbitGuideElement
       if (guide) {
         const edge = RABBIT_INTERACTION_CONFIG.navigation.screenEdge
-        const shouldShowEdge = !st.interacting && !visible
+        const shouldShowEdge = guidanceEnabled && !visible
+        setDataVisible(guide, shouldShowEdge)
+        const behindCamera = st.cameraLocal.z > 0
+        if (guide.dataset.behindCamera !== String(behindCamera)) {
+          guide.dataset.behindCamera = String(behindCamera)
+        }
         if (shouldShowEdge) {
           st.edgeInput.ndcX = st.screenPos.x
           st.edgeInput.ndcY = st.screenPos.y
-          st.edgeInput.behindCamera = st.cameraLocal.z > 0
+          st.edgeInput.behindCamera = behindCamera
           st.edgeInput.viewportWidth = size.width
           st.edgeInput.viewportHeight = size.height
           st.edgeInput.horizontalMargin = edge.horizontalMarginPx
@@ -289,11 +302,43 @@ function Rabbit({ seed, t0, interactive = false }) {
           guide.style.left = `${placement.x}px`
           guide.style.top = `${placement.y}px`
           guide.style.transform = `translate(-50%, -50%) rotate(${placement.angleDegrees}deg)`
-          guide.style.opacity = String(THREE.MathUtils.clamp(0.42 + Math.min(distance / 50, 0.28), 0.42, 0.7))
-          guide.style.visibility = 'visible'
-        } else {
-          guide.style.opacity = '0'
-          guide.style.visibility = 'hidden'
+        }
+      }
+
+      const trail = o.trail
+      if (trail) {
+        const trailConfig = RABBIT_INTERACTION_CONFIG.navigation.trail
+        const trailVisible = guidanceEnabled && distance > 0.2
+        trail.visible = trailVisible
+        if (o.trailMaterial) {
+          const proximity = THREE.MathUtils.clamp(distance / RABBIT_INTERACTION_CONFIG.awarenessRadius, 0, 1)
+          o.trailMaterial.opacity = trailVisible
+            ? THREE.MathUtils.lerp(trailConfig.nearOpacity, trailConfig.farOpacity, proximity)
+            : 0
+        }
+        if (trailVisible) {
+          let dx = st.rabbitPos.x - camera.position.x
+          let dz = st.rabbitPos.z - camera.position.z
+          const length = Math.hypot(dx, dz)
+          if (length > 0.001) { dx /= length; dz /= length } else { dx = 0; dz = 1 }
+          const bendDirectionX = -dz
+          const bendDirectionZ = dx
+          for (let index = 0; index < trailConfig.particleCount; index += 1) {
+            const cluster = Math.floor(index / 3)
+            const withinCluster = index % 3
+            const progress = (cluster + 1) / 5 + (withinCluster - 1) * 0.024
+            const curve = Math.sin(progress * Math.PI) * (0.4 + Math.min(distance, 14) * 0.035)
+            const wave = Math.sin(progress * 5 + live.time * 0.25) * 0.12
+            const x = THREE.MathUtils.lerp(camera.position.x, st.rabbitPos.x, progress) + bendDirectionX * (curve + wave)
+            const z = THREE.MathUtils.lerp(camera.position.z, st.rabbitPos.z, progress) + bendDirectionZ * (curve + wave)
+            const particleScale = 0.58 + (withinCluster * 0.17)
+            st.trailDummy.position.set(x, heightAt(x, z) + 0.16 + Math.sin(live.time * 1.7 + index) * 0.07, z)
+            st.trailDummy.rotation.set(0, progress * Math.PI + withinCluster * 0.8, 0)
+            st.trailDummy.scale.setScalar(particleScale)
+            st.trailDummy.updateMatrix()
+            trail.setMatrixAt(index, st.trailDummy.matrix)
+          }
+          trail.instanceMatrix.needsUpdate = true
         }
       }
     }
@@ -311,66 +356,74 @@ function Rabbit({ seed, t0, interactive = false }) {
   const S = (props) => <mesh castShadow {...props}><sphereGeometry args={[1, 16, 12]} /></mesh>
 
   return (
-    <group ref={ref('root')} scale={st.scale}>
-      <pointLight ref={ref('glow')} position={[0, 0.44, 0]} color="#ffd9a8" intensity={0} distance={2.2} decay={2} />
+    <>
       {interactive && STORY_MODE && (
-        <group ref={ref('marker')} position={[0, 0.83, 0]} renderOrder={20}>
-          <mesh position={[0, 0.12, 0]} material={markerMaterial} renderOrder={20}>
-            <coneGeometry args={[0.055, 0.12, 3]} />
-          </mesh>
-          <mesh position={[0, 0.045, 0]} scale={[0.012, 0.085, 0.012]} material={markerMaterial} renderOrder={20}>
-            <cylinderGeometry args={[1, 1, 1, 6]} />
-          </mesh>
-          <mesh position={[0, -0.02, 0]} material={markerGlowMaterial} renderOrder={20}>
-            <torusGeometry args={[0.055, 0.006, 5, 20]} />
-          </mesh>
-        </group>
+        <instancedMesh
+          ref={ref('trail')}
+          args={[null, null, RABBIT_INTERACTION_CONFIG.navigation.trail.particleCount]}
+          frustumCulled={false}
+          visible={false}
+        >
+          <sphereGeometry args={[0.09, 8, 6]} />
+          <meshBasicMaterial
+            ref={ref('trailMaterial')}
+            color="#ffd89a"
+            transparent
+            opacity={0}
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+            toneMapped={false}
+          />
+        </instancedMesh>
       )}
-      <group ref={ref('body')} position={[0, 0.02, 0]}>
-        <S material={M.fur} position={[0, 0.17, -0.04]} scale={[0.16, 0.15, 0.21]} />
-        <S material={M.belly} position={[0, 0.14, 0.04]} scale={[0.12, 0.11, 0.14]} />
-        <S material={M.fur} position={[0, 0.2, 0.1]} scale={[0.12, 0.13, 0.12]} />
-        {/* haunches */}
-        <S material={M.fur} position={[0.09, 0.13, -0.1]} scale={[0.07, 0.1, 0.12]} />
-        <S material={M.fur} position={[-0.09, 0.13, -0.1]} scale={[0.07, 0.1, 0.12]} />
-        {/* back feet */}
-        <group ref={ref('legBL')} position={[0.09, 0.07, -0.08]}><S material={M.fur} position={[0, -0.05, 0.05]} scale={[0.035, 0.025, 0.08]} /></group>
-        <group ref={ref('legBR')} position={[-0.09, 0.07, -0.08]}><S material={M.fur} position={[0, -0.05, 0.05]} scale={[0.035, 0.025, 0.08]} /></group>
-        {/* front legs */}
-        <group ref={ref('legFL')} position={[0.05, 0.13, 0.14]}><S material={M.belly} position={[0, -0.06, 0.01]} scale={[0.024, 0.07, 0.026]} /></group>
-        <group ref={ref('legFR')} position={[-0.05, 0.13, 0.14]}><S material={M.belly} position={[0, -0.06, 0.01]} scale={[0.024, 0.07, 0.026]} /></group>
-        {/* fluffy tail */}
-        <group ref={ref('tail')} position={[0, 0.2, -0.24]}>
-          <S material={M.tail} scale={0.055} />
-          <S material={M.tail} position={[0.02, 0.015, -0.015]} scale={0.035} />
-          <S material={M.tail} position={[-0.02, 0.01, -0.01]} scale={0.035} />
-        </group>
-        {/* head */}
-        <group ref={ref('head')} position={[0, 0.3, 0.16]}>
-          <S material={M.fur} scale={[0.1, 0.095, 0.11]} />
-          <S material={M.belly} position={[0.035, -0.035, 0.07]} scale={[0.045, 0.04, 0.045]} />
-          <S material={M.belly} position={[-0.035, -0.035, 0.07]} scale={[0.045, 0.04, 0.045]} />
-          <group ref={ref('nose')}>
-            <S material={M.nose} position={[0, -0.012, 0.106]} scale={[0.016, 0.011, 0.01]} />
+      <group ref={ref('root')} scale={st.scale}>
+        <pointLight ref={ref('glow')} position={[0, 0.44, 0]} color="#ffd9a8" intensity={0} distance={2.2} decay={2} />
+        <group ref={ref('body')} position={[0, 0.02, 0]}>
+          <S material={M.fur} position={[0, 0.17, -0.04]} scale={[0.16, 0.15, 0.21]} />
+          <S material={M.belly} position={[0, 0.14, 0.04]} scale={[0.12, 0.11, 0.14]} />
+          <S material={M.fur} position={[0, 0.2, 0.1]} scale={[0.12, 0.13, 0.12]} />
+          {/* haunches */}
+          <S material={M.fur} position={[0.09, 0.13, -0.1]} scale={[0.07, 0.1, 0.12]} />
+          <S material={M.fur} position={[-0.09, 0.13, -0.1]} scale={[0.07, 0.1, 0.12]} />
+          {/* back feet */}
+          <group ref={ref('legBL')} position={[0.09, 0.07, -0.08]}><S material={M.fur} position={[0, -0.05, 0.05]} scale={[0.035, 0.025, 0.08]} /></group>
+          <group ref={ref('legBR')} position={[-0.09, 0.07, -0.08]}><S material={M.fur} position={[0, -0.05, 0.05]} scale={[0.035, 0.025, 0.08]} /></group>
+          {/* front legs */}
+          <group ref={ref('legFL')} position={[0.05, 0.13, 0.14]}><S material={M.belly} position={[0, -0.06, 0.01]} scale={[0.024, 0.07, 0.026]} /></group>
+          <group ref={ref('legFR')} position={[-0.05, 0.13, 0.14]}><S material={M.belly} position={[0, -0.06, 0.01]} scale={[0.024, 0.07, 0.026]} /></group>
+          {/* fluffy tail */}
+          <group ref={ref('tail')} position={[0, 0.2, -0.24]}>
+            <S material={M.tail} scale={0.055} />
+            <S material={M.tail} position={[0.02, 0.015, -0.015]} scale={0.035} />
+            <S material={M.tail} position={[-0.02, 0.01, -0.01]} scale={0.035} />
           </group>
-          {[1, -1].map((s) => (
-            <group key={s} position={[s * 0.062, 0.022, 0.06]}>
-              <S material={M.eye} scale={0.022} />
-              <mesh position={[s * 0.004, 0.009, 0.016]} material={M.glint}><sphereGeometry args={[0.005, 6, 4]} /></mesh>
+          {/* head */}
+          <group ref={ref('head')} position={[0, 0.3, 0.16]}>
+            <S material={M.fur} scale={[0.1, 0.095, 0.11]} />
+            <S material={M.belly} position={[0.035, -0.035, 0.07]} scale={[0.045, 0.04, 0.045]} />
+            <S material={M.belly} position={[-0.035, -0.035, 0.07]} scale={[0.045, 0.04, 0.045]} />
+            <group ref={ref('nose')}>
+              <S material={M.nose} position={[0, -0.012, 0.106]} scale={[0.016, 0.011, 0.01]} />
             </group>
-          ))}
-          {/* ears pivot at the skull */}
-          <group ref={ref('earL')} position={[0.035, 0.07, -0.02]}>
-            <S material={M.fur} position={[0, 0.1, 0]} scale={[0.03, 0.11, 0.016]} />
-            <S material={M.ear} position={[0, 0.1, 0.009]} scale={[0.018, 0.085, 0.008]} />
-          </group>
-          <group ref={ref('earR')} position={[-0.035, 0.07, -0.02]}>
-            <S material={M.fur} position={[0, 0.1, 0]} scale={[0.03, 0.11, 0.016]} />
-            <S material={M.ear} position={[0, 0.1, 0.009]} scale={[0.018, 0.085, 0.008]} />
+            {[1, -1].map((s) => (
+              <group key={s} position={[s * 0.062, 0.022, 0.06]}>
+                <S material={M.eye} scale={0.022} />
+                <mesh position={[s * 0.004, 0.009, 0.016]} material={M.glint}><sphereGeometry args={[0.005, 6, 4]} /></mesh>
+              </group>
+            ))}
+            {/* ears pivot at the skull */}
+            <group ref={ref('earL')} position={[0.035, 0.07, -0.02]}>
+              <S material={M.fur} position={[0, 0.1, 0]} scale={[0.03, 0.11, 0.016]} />
+              <S material={M.ear} position={[0, 0.1, 0.009]} scale={[0.018, 0.085, 0.008]} />
+            </group>
+            <group ref={ref('earR')} position={[-0.035, 0.07, -0.02]}>
+              <S material={M.fur} position={[0, 0.1, 0]} scale={[0.03, 0.11, 0.016]} />
+              <S material={M.ear} position={[0, 0.1, 0.009]} scale={[0.018, 0.085, 0.008]} />
+            </group>
           </group>
         </group>
       </group>
-    </group>
+    </>
   )
 }
 
