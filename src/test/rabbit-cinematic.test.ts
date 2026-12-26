@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  canOpenRabbitLetter,
   getCurvedApproachPoint,
+  getRabbitFinalApproachStartSeconds,
   getRabbitApproachDuration,
   getRabbitStopTarget,
   resolveRabbitCinematicFrame,
   RABBIT_CINEMATIC_STAGES,
   RABBIT_CINEMATIC_TIMING,
+  shouldStartRabbitCinematic,
 } from "@/config/rabbitCinematic";
 
 describe("the Garden rabbit cinematic", () => {
@@ -48,11 +51,33 @@ describe("the Garden rabbit cinematic", () => {
     expect(getRabbitApproachDuration(50)).toBe(7.2);
   });
 
+  it("starts only from one explicit whistle, never from locating or proximity", () => {
+    expect(shouldStartRabbitCinematic(false, false)).toBe(false);
+    expect(shouldStartRabbitCinematic(true, false)).toBe(true);
+    expect(shouldStartRabbitCinematic(true, true)).toBe(false);
+  });
+
+  it("keeps the letter closed until the delivery prompt stage", () => {
+    expect(canOpenRabbitLetter("rabbit-presents-letter")).toBe(false);
+    expect(canOpenRabbitLetter("letter-prompt")).toBe(true);
+  });
+
+  it("adds a final rabbit approach only when the visitor has moved away", () => {
+    const frame = { stage: "locating" as const, elapsed: 0, progress: 0 };
+    const finalStart = getRabbitFinalApproachStartSeconds(4);
+    expect(resolveRabbitCinematicFrame(finalStart, 4, frame, 0).stage).toBe("rabbit-presents-letter");
+    expect(resolveRabbitCinematicFrame(finalStart, 4, frame, 3.5).stage).toBe("rabbit-final-approaches");
+    expect(resolveRabbitCinematicFrame(finalStart + 3.5, 4, frame, 3.5).stage).toBe("rabbit-presents-letter");
+  });
+
   it("stops the rabbit in front of the visitor rather than beside or behind", () => {
     const target = { x: 0, z: 0 };
     getRabbitStopTarget(2, -3, 0, 4, RABBIT_CINEMATIC_TIMING.stopDistance, target);
     expect(target.x).toBeCloseTo(2);
     expect(target.z).toBeCloseTo(-3 + RABBIT_CINEMATIC_TIMING.stopDistance);
+
+    getRabbitStopTarget(2, -3, 0, 4, RABBIT_CINEMATIC_TIMING.stopDistance, target, RABBIT_CINEMATIC_TIMING.stopSideOffset);
+    expect(target.x).toBeCloseTo(2 - RABBIT_CINEMATIC_TIMING.stopSideOffset);
   });
 
   it("uses a curved, continuous path that begins and ends at the requested points", () => {

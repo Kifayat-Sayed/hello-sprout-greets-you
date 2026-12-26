@@ -3,14 +3,16 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { heightAt, rng, PATH, distToPath } from '../world/terrain'
 import { live, useValley } from '../store'
-import { getRabbitEdgeArrowPosition, getRabbitProximityMessage, isStoryRabbitAware, stepStoryRabbitInteraction, storyRabbitSideOffset, STORY_RABBIT_T0 } from './storyRabbit'
+import { getRabbitEdgeArrowPosition, getRabbitProximityMessage, stepStoryRabbitInteraction, storyRabbitSideOffset, STORY_RABBIT_T0 } from './storyRabbit'
 import { RABBIT_INTERACTION_CONFIG } from '../../../../src/config/rabbitInteractionConfig'
 import {
   getCurvedApproachPoint,
+  getRabbitFinalApproachStartSeconds,
   getRabbitApproachDuration,
   getRabbitStopTarget,
   resolveRabbitCinematicFrame,
   RABBIT_CINEMATIC_TIMING,
+  shouldStartRabbitCinematic,
 } from '../../../../src/config/rabbitCinematic'
 
 const FURS = [
@@ -67,6 +69,7 @@ function Rabbit({ seed, t0, interactive = false }) {
       edgePosition: { x: 0, y: 0, angleDegrees: 0 },
       storyActive: false, storyStart: new THREE.Vector2(x, z), storyTarget: new THREE.Vector2(x, z),
       storyPoint: { x, z }, storyTargetPoint: { x, z }, storyBend: seed % 2 ? 0.9 : -0.9,
+      finalApproachStart: new THREE.Vector2(x, z), finalApproachActive: false,
       storyNoticeLift: 0,
       hopLen: 0.55 + R() * 0.3, pace: 0.42 + R() * 0.12, scale: 1.15 + R() * 0.3, t0,
     }
@@ -79,10 +82,6 @@ function Rabbit({ seed, t0, interactive = false }) {
     if (!interactive || !STORY_MODE) return
     const onMessage = (event) => {
       if (event.source !== window.parent || event.origin !== window.location.origin) return
-      if (event.data?.type === 'story:find-rabbit') {
-        live.rabbitCinematic.requested = true
-        return
-      }
       if (event.data?.type !== 'story:interact-rabbit' || !st.interaction.available) return
       st.interacting = true
       st.interaction.available = false
@@ -102,6 +101,12 @@ function Rabbit({ seed, t0, interactive = false }) {
       live.rabbitCinematic.stageElapsed = 0
       live.rabbitCinematic.stageProgress = 0
       live.rabbitCinematic.promptSent = false
+      live.rabbitCinematic.finalApproachDecided = false
+      live.rabbitCinematic.finalApproachSeconds = 0
+      live.rabbitWorldPosition.x = 0
+      live.rabbitWorldPosition.y = 0
+      live.rabbitWorldPosition.z = 0
+      useValley.getState().set({ rabbitWhistleUsed: false })
     }
   }, [interactive, st])
 
@@ -147,13 +152,18 @@ function Rabbit({ seed, t0, interactive = false }) {
     if (!o.root) return
     st.rabbitPos.set(st.x, heightAt(st.x, st.z), st.z)
     const visitorDistance = st.rabbitPos.distanceTo(camera.position)
-    const visitorNear = interactive && isStoryRabbitAware(visitorDistance)
     const sequence = live.rabbitCinematic
-    if (interactive && STORY_MODE && !st.interacting && !sequence.started && (sequence.requested || visitorNear)) {
+    const stageElement = document.querySelector('[data-scene-wrapper]')
+    if (interactive && STORY_MODE && !sequence.started && stageElement && stageElement.dataset.rabbitSequenceStage !== 'locating') {
+      stageElement.setAttribute('data-rabbit-sequence-stage', 'locating')
+    }
+    if (interactive && STORY_MODE && !st.interacting && shouldStartRabbitCinematic(sequence.requested, sequence.started)) {
       sequence.started = true
       sequence.requested = false
       sequence.startedAt = t
       sequence.approachSeconds = getRabbitApproachDuration(visitorDistance)
+      sequence.finalApproachDecided = false
+      sequence.finalApproachSeconds = 0
       sequence.stage = 'rabbit-notices'
       sequence.stageElapsed = 0
       sequence.stageProgress = 0
@@ -161,7 +171,18 @@ function Rabbit({ seed, t0, interactive = false }) {
       st.storyActive = true
       st.storyNoticeLift = st.state === 'hop' ? Math.sin(Math.PI * Math.min(st.hopT, 1)) * 0.22 : 0
       st.storyStart.set(st.x, st.z)
-      st.storyTarget.set(st.x, st.z)
+      camera.getWorldDirection(st.visitorForward).setY(0).normalize()
+      getRabbitStopTarget(
+        camera.position.x,
+        camera.position.z,
+        st.visitorForward.x,
+        st.visitorForward.z,
+        RABBIT_CINEMATIC_TIMING.stopDistance,
+        st.storyTargetPoint,
+        RABBIT_CINEMATIC_TIMING.stopSideOffset,
+      )
+      st.storyTarget.set(st.storyTargetPoint.x, st.storyTargetPoint.z)
+      st.finalApproachActive = false
       st.timer = 999
       st.state = 'look'
       st.headYawT = 0
@@ -172,29 +193,37 @@ function Rabbit({ seed, t0, interactive = false }) {
     let bodyPitch = 0, lift = 0, legF = 0, legB = 0, breathe = Math.sin(t * 2.4 + seed) * 0.015
 
     if (st.storyActive && sequence.started) {
-      resolveRabbitCinematicFrame(t - sequence.startedAt, sequence.approachSeconds, cinematicFrame)
+      const elapsed = t - sequence.startedAt
+      if (
+        !sequence.finalApproachDecided &&
+        elapsed >= getRabbitFinalApproachStartSeconds(sequence.approachSeconds)
+      ) {
+        sequence.finalApproachDecided = true
+        const finalDistance = st.rabbitPos.distanceTo(camera.position)
+        sequence.finalApproachSeconds = finalDistance > RABBIT_CINEMATIC_TIMING.finalApproachThreshold
+          ? getRabbitApproachDuration(finalDistance)
+          : 0
+        if (sequence.finalApproachSeconds > 0) {
+          st.finalApproachStart.set(st.x, st.z)
+          st.finalApproachActive = true
+        }
+      }
+      resolveRabbitCinematicFrame(
+        elapsed,
+        sequence.approachSeconds,
+        cinematicFrame,
+        sequence.finalApproachSeconds,
+      )
       const previousStage = sequence.stage
       sequence.stage = cinematicFrame.stage
       sequence.stageElapsed = cinematicFrame.elapsed
       sequence.stageProgress = cinematicFrame.progress
-      const wrapper = document.querySelector('[data-scene-wrapper]')
+      const wrapper = stageElement
       if (wrapper && (previousStage !== sequence.stage || wrapper.dataset.rabbitSequenceStage !== sequence.stage)) {
         wrapper.setAttribute('data-rabbit-sequence-stage', sequence.stage)
       }
 
       camera.getWorldDirection(st.visitorForward).setY(0).normalize()
-      getRabbitStopTarget(
-        camera.position.x,
-        camera.position.z,
-        st.visitorForward.x,
-        st.visitorForward.z,
-        RABBIT_CINEMATIC_TIMING.stopDistance,
-        st.storyTargetPoint,
-      )
-      const targetDamping = 1 - Math.exp(-1.5 * dt)
-      st.storyTarget.x = THREE.MathUtils.lerp(st.storyTarget.x, st.storyTargetPoint.x, targetDamping)
-      st.storyTarget.y = THREE.MathUtils.lerp(st.storyTarget.y, st.storyTargetPoint.z, targetDamping)
-
       if (sequence.stage === 'rabbit-approaches') {
         const progress = cinematicFrame.progress * cinematicFrame.progress * (3 - 2 * cinematicFrame.progress)
         getCurvedApproachPoint(
@@ -218,10 +247,42 @@ function Rabbit({ seed, t0, interactive = false }) {
         const notice = cinematicFrame.progress * cinematicFrame.progress * (3 - 2 * cinematicFrame.progress)
         lift = st.storyNoticeLift * (1 - notice)
         bodyPitch = (1 - notice) * 0.14
-      } else if (sequence.stage !== 'rabbit-notices') {
+      } else if (sequence.stage === 'rabbit-settles') {
         const settle = 1 - Math.exp(-2.8 * dt)
         st.x = THREE.MathUtils.lerp(st.x, st.storyTarget.x, settle)
         st.z = THREE.MathUtils.lerp(st.z, st.storyTarget.y, settle)
+      } else if (sequence.stage === 'rabbit-final-approaches' && st.finalApproachActive) {
+        camera.getWorldDirection(st.visitorForward).setY(0).normalize()
+        getRabbitStopTarget(
+          camera.position.x,
+          camera.position.z,
+          st.visitorForward.x,
+          st.visitorForward.z,
+          RABBIT_CINEMATIC_TIMING.stopDistance,
+          st.storyTargetPoint,
+          RABBIT_CINEMATIC_TIMING.stopSideOffset,
+        )
+        const targetDamping = 1 - Math.exp(-1.5 * dt)
+        st.storyTarget.x = THREE.MathUtils.lerp(st.storyTarget.x, st.storyTargetPoint.x, targetDamping)
+        st.storyTarget.y = THREE.MathUtils.lerp(st.storyTarget.y, st.storyTargetPoint.z, targetDamping)
+        const progress = cinematicFrame.progress * cinematicFrame.progress * (3 - 2 * cinematicFrame.progress)
+        getCurvedApproachPoint(
+          st.finalApproachStart.x,
+          st.finalApproachStart.y,
+          st.storyTarget.x,
+          st.storyTarget.y,
+          progress,
+          -st.storyBend,
+          st.storyPoint,
+        )
+        st.x = st.storyPoint.x
+        st.z = st.storyPoint.z
+        const hop = Math.sin(progress * Math.PI * 4)
+        lift = Math.pow(Math.max(0, hop), 1.35) * 0.23
+        bodyPitch = hop * 0.23
+        legB = Math.max(0, hop) * 0.8
+        legF = -Math.max(0, hop) * 0.55
+        st.earT = -0.28 * hop
       }
 
       const desiredYaw = Math.atan2(camera.position.x - st.x, camera.position.z - st.z)
@@ -241,17 +302,6 @@ function Rabbit({ seed, t0, interactive = false }) {
       if (st.interacting) {
         st.state = 'look'
         st.timer = 1
-      } else if (interactive && visitorNear) {
-        if (st.state !== 'hop' && st.state !== 'turn' && st.state !== 'pause') {
-          st.state = 'look'
-          st.timer = 1
-        }
-        const desiredYaw = Math.atan2(camera.position.x - st.x, camera.position.z - st.z)
-        const yawDelta = Math.atan2(Math.sin(desiredYaw - st.yaw), Math.cos(desiredYaw - st.yaw))
-        if (st.state !== 'hop' && st.state !== 'turn') st.yaw += yawDelta * Math.min(1, dt * 4)
-        st.headYawT = 0
-        st.headPitchT = -0.06
-        st.earT = 0.12 + Math.sin(t * 3) * 0.08
       } else {
         st.timer -= dt
       }
@@ -328,6 +378,11 @@ function Rabbit({ seed, t0, interactive = false }) {
 
     o.root.position.set(st.x, heightAt(st.x, st.z) + lift, st.z)
     o.root.rotation.y = st.yaw
+    if (interactive && STORY_MODE) {
+      live.rabbitWorldPosition.x = st.x
+      live.rabbitWorldPosition.y = heightAt(st.x, st.z) + lift
+      live.rabbitWorldPosition.z = st.z
+    }
     if (o.envelope) {
       const envelopeVisible = sequence.started && (sequence.stage === 'rabbit-presents-letter' || sequence.stage === 'letter-prompt')
       o.envelope.visible = envelopeVisible
@@ -335,8 +390,8 @@ function Rabbit({ seed, t0, interactive = false }) {
         const reveal = sequence.stage === 'rabbit-presents-letter'
           ? THREE.MathUtils.smoothstep(sequence.stageProgress, 0, 1)
           : 1
-        o.envelope.scale.setScalar(Math.max(0.001, reveal))
-        o.envelope.position.y = 0.46 + Math.sin(t * 1.7) * 0.012
+        o.envelope.scale.setScalar(Math.max(0.001, reveal * 0.32))
+        o.envelope.position.set(0.17, 0.03 + reveal * 0.07 + Math.sin(t * 1.7) * 0.006, 0.28)
       }
     }
     if (o.glow) {
@@ -516,7 +571,7 @@ function Rabbit({ seed, t0, interactive = false }) {
       <group ref={ref('root')} scale={st.scale}>
         <pointLight ref={ref('glow')} position={[0, 0.44, 0]} color="#ffd9a8" intensity={0} distance={2.2} decay={2} />
         {interactive && STORY_MODE && (
-          <group ref={ref('envelope')} position={[0, 0.46, 0.27]} visible={false} scale={0.001}>
+          <group ref={ref('envelope')} position={[0.17, 0.03, 0.28]} visible={false} scale={0.001}>
             <mesh geometry={envelopeBodyGeometry}>
               <meshStandardMaterial color="#f2e7d2" roughness={0.82} side={THREE.DoubleSide} />
             </mesh>

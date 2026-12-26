@@ -6,6 +6,7 @@ import { PATH, heightAt } from '../world/terrain'
 import { useValley, live } from '../store'
 import { windUniforms } from '../shaders/wind'
 import { SPECIES } from '../flowers/geometry'
+import { canOpenRabbitLetter } from '../../../../src/config/rabbitCinematic'
 
 const damp = THREE.MathUtils.damp
 const STORY_MODE = new URLSearchParams(window.location.search).get('story') === '1'
@@ -124,7 +125,7 @@ export default function CameraDirector() {
       } else leaveFocus()
     }
     const onKey = (e) => {
-      if (STORY_MODE && (e.key === 'e' || e.key === 'E') && live.rabbitNear) {
+      if (STORY_MODE && (e.key === 'e' || e.key === 'E') && live.rabbitNear && canOpenRabbitLetter(live.rabbitCinematic.stage)) {
         e.preventDefault()
         window.parent.postMessage({ type: 'story:rabbit-interact' }, window.location.origin)
         return

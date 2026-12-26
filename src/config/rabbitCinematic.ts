@@ -7,6 +7,7 @@ export const RABBIT_CINEMATIC_STAGES = [
   "butterflies-form-text",
   "formation-hold",
   "messenger-butterfly-approaches",
+  "rabbit-final-approaches",
   "rabbit-presents-letter",
   "letter-prompt",
 ] as const;
@@ -30,7 +31,17 @@ export const RABBIT_CINEMATIC_TIMING = {
   messengerSeconds: 3.3,
   presentationSeconds: 1.35,
   stopDistance: 2.25,
+  stopSideOffset: 0.35,
+  finalApproachThreshold: 3.35,
 };
+
+export function shouldStartRabbitCinematic(whistleRequested: boolean, alreadyStarted: boolean) {
+  return whistleRequested && !alreadyStarted;
+}
+
+export function canOpenRabbitLetter(stage: RabbitCinematicStage) {
+  return stage === "letter-prompt";
+}
 
 export function getRabbitApproachDuration(distance: number) {
   return Math.min(7.2, Math.max(3.4, Math.max(0, distance) / 2.4));
@@ -49,10 +60,23 @@ function writeSegment(
   return true;
 }
 
+export function getRabbitFinalApproachStartSeconds(approachSeconds: number) {
+  return (
+    RABBIT_CINEMATIC_TIMING.noticeSeconds +
+    approachSeconds +
+    RABBIT_CINEMATIC_TIMING.settleSeconds +
+    RABBIT_CINEMATIC_TIMING.emergenceSeconds +
+    RABBIT_CINEMATIC_TIMING.formationSeconds +
+    RABBIT_CINEMATIC_TIMING.holdSeconds +
+    RABBIT_CINEMATIC_TIMING.messengerSeconds
+  );
+}
+
 export function resolveRabbitCinematicFrame(
   elapsedSeconds: number,
   approachSeconds: number,
   result: RabbitCinematicFrame,
+  finalApproachSeconds = 0,
 ) {
   let remaining = Math.max(0, elapsedSeconds);
 
@@ -70,6 +94,10 @@ export function resolveRabbitCinematicFrame(
   remaining -= RABBIT_CINEMATIC_TIMING.holdSeconds;
   if (writeSegment(result, remaining, RABBIT_CINEMATIC_TIMING.messengerSeconds, "messenger-butterfly-approaches")) return result;
   remaining -= RABBIT_CINEMATIC_TIMING.messengerSeconds;
+  if (finalApproachSeconds > 0) {
+    if (writeSegment(result, remaining, finalApproachSeconds, "rabbit-final-approaches")) return result;
+    remaining -= finalApproachSeconds;
+  }
   if (writeSegment(result, remaining, RABBIT_CINEMATIC_TIMING.presentationSeconds, "rabbit-presents-letter")) return result;
   remaining -= RABBIT_CINEMATIC_TIMING.presentationSeconds;
 
@@ -86,13 +114,14 @@ export function getRabbitStopTarget(
   forwardZ: number,
   distance: number,
   result: HorizontalPoint,
+  sideOffset = 0,
 ) {
   const forwardLength = Math.hypot(forwardX, forwardZ);
   const safeLength = forwardLength > 0.0001 ? forwardLength : 1;
   const x = forwardLength > 0.0001 ? forwardX / safeLength : 0;
   const z = forwardLength > 0.0001 ? forwardZ / safeLength : 1;
-  result.x = visitorX + x * distance;
-  result.z = visitorZ + z * distance;
+  result.x = visitorX + x * distance - z * sideOffset;
+  result.z = visitorZ + z * distance + x * sideOffset;
   return result;
 }
 

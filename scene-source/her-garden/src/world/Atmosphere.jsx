@@ -6,6 +6,7 @@ import { windUniforms } from '../shaders/wind'
 import { SUN } from './Landscape'
 
 const camU = { uCam: { value: new THREE.Vector3() } }
+const STORY_MODE = new URLSearchParams(window.location.search).get('story') === '1'
 
 /** pollen and sunlit dust: a box of tiny motes that travels with the camera (wrapped in the shader) */
 export function Pollen({ count = 1600 }) {
@@ -56,8 +57,8 @@ export function DriftingPetals({ count = 160 }) {
     ig.instanceCount = count
     const m = new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
-      uniforms: { ...camU, uTime: windUniforms.uTime, uSun: { value: SUN } },
-      vertexShader: `uniform vec3 uCam; uniform float uTime; attribute vec4 aSeed; attribute vec3 aCol; varying vec3 vCol;
+      uniforms: { ...camU, uTime: windUniforms.uTime, uSun: { value: SUN }, uStorySafeDepth: { value: STORY_MODE ? 4.0 : 0.0 } },
+      vertexShader: `uniform vec3 uCam; uniform float uTime; uniform float uStorySafeDepth; attribute vec4 aSeed; attribute vec3 aCol; varying vec3 vCol;
         mat3 rot(vec3 a){ float cx=cos(a.x),sx=sin(a.x),cy=cos(a.y),sy=sin(a.y),cz=cos(a.z),sz=sin(a.z);
           return mat3(cy*cz, cy*sz, -sy, sx*sy*cz-cx*sz, sx*sy*sz+cx*cz, sx*cy, cx*sy*cz+sx*sz, cx*sy*sz-sx*cz, cx*cy); }
         void main(){
@@ -67,7 +68,9 @@ export function DriftingPetals({ count = 160 }) {
           c = mod(c - uCam + vec3(15.0, 2.0, 15.0), vec3(30.0, 12.0, 30.0)) + uCam - vec3(15.0, 2.0, 15.0);
           vec3 p = rot(vec3(t * 1.7 + aSeed.w * 9.0, t * 1.1 + aSeed.w * 4.0, t * 0.7)) * position;
           vCol = aCol * (0.75 + 0.25 * sin(t * 2.0 + aSeed.w * 30.0));
-          gl_Position = projectionMatrix * viewMatrix * vec4(c + p, 1.0);
+          vec4 mvPosition = viewMatrix * vec4(c + p, 1.0);
+          if (uStorySafeDepth > 0.0 && -mvPosition.z < uStorySafeDepth) mvPosition.x = 10000.0;
+          gl_Position = projectionMatrix * mvPosition;
         }`,
       fragmentShader: `varying vec3 vCol; void main(){ gl_FragColor = vec4(vCol, 1.0); }`,
     })

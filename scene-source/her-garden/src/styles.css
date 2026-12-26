@@ -16,8 +16,9 @@ canvas { display: block; touch-action: none; }
 .ui.story-ui .brand { display: none; }
 .ui.story-ui .bar { top: 116px; padding-top: 12px; }
 .rabbit-navigation-overlay { position: fixed; inset: 0; z-index: 8; pointer-events: none; text-shadow: none; }
+.rabbit-controls { position: absolute; z-index: 9; top: 172px; left: clamp(14px, 2.2vw, 28px); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .rabbit-find-control {
-  position: absolute; z-index: 9; top: 172px; left: clamp(14px, 2.2vw, 28px); display: inline-flex; align-items: center; gap: 12px;
+  display: inline-flex; align-items: center; gap: 12px;
   min-height: 48px; padding: 0 15px; border: 1px solid rgba(255, 232, 191, 0.78); border-radius: 999px;
   color: #fff8eb; background: rgba(54, 37, 37, 0.72); box-shadow: 0 0 20px rgba(246, 190, 122, 0.27), inset 0 0 12px rgba(255, 224, 181, 0.1);
   font: 700 11px/1 var(--sans); letter-spacing: 0.11em; cursor: pointer; pointer-events: auto; backdrop-filter: blur(12px); text-shadow: none;
@@ -25,6 +26,16 @@ canvas { display: block; touch-action: none; }
 }
 .rabbit-find-control:hover { background: rgba(86, 54, 51, 0.88); box-shadow: 0 0 26px rgba(246, 190, 122, 0.42), inset 0 0 12px rgba(255, 224, 181, 0.14); }
 .rabbit-find-control:focus-visible { outline: 2px solid #fff3d3; outline-offset: 3px; }
+.rabbit-whistle-control {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 16px; border: 1px solid rgba(255, 231, 190, 0.58); border-radius: 999px;
+  color: #fff7e9; background: rgba(43, 39, 39, 0.62); box-shadow: 0 5px 16px rgba(28, 22, 18, 0.16), inset 0 0 10px rgba(255, 225, 180, 0.08);
+  font: 700 10px/1 var(--sans); letter-spacing: 0.13em; cursor: pointer; pointer-events: auto; backdrop-filter: blur(10px); text-shadow: none;
+  transition: background 180ms ease, border-color 180ms ease, opacity 180ms ease, transform 180ms ease;
+}
+.rabbit-whistle-control svg { width: 18px; height: 18px; fill: none; stroke: #f9d79f; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.rabbit-whistle-control:hover:not(:disabled) { background: rgba(77, 58, 49, 0.86); border-color: rgba(255, 235, 203, 0.88); transform: translateY(-1px); }
+.rabbit-whistle-control:focus-visible { outline: 2px solid #fff3d3; outline-offset: 3px; }
+.rabbit-whistle-control:disabled { cursor: default; opacity: 0.76; }
 .rabbit-find-title { white-space: nowrap; }
 .rabbit-find-state { padding: 5px 7px; border: 1px solid rgba(255, 232, 191, 0.52); border-radius: 999px; color: #f9d79f; font-size: 9px; letter-spacing: 0.08em; }
 .rabbit-nav-marker {
@@ -45,7 +56,7 @@ canvas { display: block; touch-action: none; }
 .story-rabbit-edge-arrow[data-visible="true"] { opacity: 1; visibility: visible; }
 .story-rabbit-edge-arrow svg { width: 64px; height: 64px; overflow: visible; fill: currentColor; stroke: #efb6b9; stroke-width: 1.8; animation: rabbit-guide-breathe 1.7s ease-in-out infinite; }
 .rabbit-proximity-message {
-  position: absolute; z-index: 8; top: 226px; left: clamp(14px, 2.2vw, 28px); max-width: min(280px, calc(100vw - 28px));
+  position: absolute; z-index: 8; top: 282px; left: clamp(14px, 2.2vw, 28px); max-width: min(280px, calc(100vw - 28px));
   padding: 8px 13px; border: 1px solid rgba(255, 233, 199, 0.4); border-radius: 999px; color: #fff3df;
   background: rgba(43, 36, 34, 0.48); box-shadow: 0 3px 16px rgba(23, 21, 17, 0.18); font: 500 13px/1.2 var(--serif); letter-spacing: 0.02em;
   opacity: 0; visibility: hidden; transition: opacity 220ms ease, visibility 220ms ease; backdrop-filter: blur(8px);
@@ -91,7 +102,10 @@ canvas { display: block; touch-action: none; }
 .focus-card em { font-style: italic; color: var(--soft); margin-bottom: 12px; }
 
 @media (max-width: 600px) {
-  .rabbit-find-control { top: 164px; min-height: 46px; gap: 8px; padding: 0 12px; font-size: 10px; }
+  .rabbit-controls { top: 164px; gap: 6px; }
+  .rabbit-find-control { min-height: 46px; gap: 8px; padding: 0 12px; font-size: 10px; }
+  .rabbit-whistle-control { min-height: 44px; gap: 8px; padding: 0 12px; font-size: 9px; }
+  .rabbit-whistle-control svg { width: 16px; height: 16px; }
   .rabbit-find-state { font-size: 8px; }
   .rabbit-nav-marker { width: 68px; height: 68px; }
   .rabbit-nav-halo { inset: 7px; }
@@ -99,7 +113,7 @@ canvas { display: block; touch-action: none; }
   .rabbit-nav-pointer { border-right-width: 7px; border-bottom-width: 10px; border-left-width: 7px; }
   .story-rabbit-edge-arrow { width: 62px; height: 62px; }
   .story-rabbit-edge-arrow svg { width: 54px; height: 54px; }
-  .rabbit-proximity-message { top: 214px; font-size: 12px; }
+  .rabbit-proximity-message { top: 268px; font-size: 12px; }
   .pill span { display: none; }
   .pill:not(.icon) { width: 44px; padding: 0; justify-content: center; }
   .focus-card .pill span { display: inline; }
@@ -108,5 +122,5 @@ canvas { display: block; touch-action: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .dot, .story-rabbit-edge-arrow svg, .rabbit-nav-halo, .rabbit-nav-pointer, .rabbit-nav-bunny { animation: none; }
-  .rabbit-nav-marker, .story-rabbit-edge-arrow, .rabbit-proximity-message, .rabbit-find-control { transition: none; }
+  .rabbit-nav-marker, .story-rabbit-edge-arrow, .rabbit-proximity-message, .rabbit-find-control, .rabbit-whistle-control { transition: none; }
 }

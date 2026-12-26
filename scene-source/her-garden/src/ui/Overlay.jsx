@@ -1,5 +1,5 @@
 import { live, useValley } from '../store'
-import { setAmbience } from '../audio/ambience'
+import { playRabbitWhistle, setAmbience } from '../audio/ambience'
 import RabbitNavigationOverlay from './RabbitNavigationOverlay'
 
 const STORY_MODE = new URLSearchParams(window.location.search).get('story') === '1'
@@ -11,13 +11,19 @@ const Icon = {
 }
 
 export default function Overlay() {
-  const { started, scrolled, focus, sound, rabbitGuidance, set } = useValley()
+  const { started, scrolled, focus, sound, rabbitGuidance, rabbitWhistleUsed, set } = useValley()
   const toggleSound = () => { setAmbience(!sound); set({ sound: !sound }) }
   const toggleFull = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())
   const toggleRabbitGuidance = () => {
     const enabled = !rabbitGuidance
     set({ rabbitGuidance: enabled })
-    if (enabled && STORY_MODE) live.rabbitCinematic.requested = true
+  }
+  const whistleForRabbit = () => {
+    const sequence = live.rabbitCinematic
+    if (rabbitWhistleUsed || sequence.requested || sequence.started) return
+    sequence.requested = true
+    set({ rabbitWhistleUsed: true })
+    playRabbitWhistle()
   }
 
   return (
@@ -25,17 +31,31 @@ export default function Overlay() {
       {STORY_MODE && (
         <>
           <RabbitNavigationOverlay />
-          <button
-            className="rabbit-find-control"
-            type="button"
-            aria-label="Find the rabbit"
-            aria-pressed={rabbitGuidance}
-            onClick={toggleRabbitGuidance}
-            data-testid="rabbit-find-control"
-          >
-            <span className="rabbit-find-title">🐇 FIND THE RABBIT</span>
-            <span className="rabbit-find-state">GUIDE {rabbitGuidance ? 'ON' : 'OFF'}</span>
-          </button>
+          <div className="rabbit-controls">
+            <button
+              className="rabbit-find-control"
+              type="button"
+              aria-label="Find the rabbit"
+              aria-pressed={rabbitGuidance}
+              onClick={toggleRabbitGuidance}
+              data-testid="rabbit-find-control"
+            >
+              <span className="rabbit-find-title">🐇 FIND THE RABBIT</span>
+              <span className="rabbit-find-state">GUIDE {rabbitGuidance ? 'ON' : 'OFF'}</span>
+            </button>
+            <button
+              className="rabbit-whistle-control"
+              type="button"
+              aria-label="Whistle rabbit"
+              title={rabbitWhistleUsed ? 'The rabbit has heard you' : 'Call the rabbit over'}
+              disabled={rabbitWhistleUsed}
+              onClick={whistleForRabbit}
+              data-testid="rabbit-whistle-control"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5h8.2l4.3-3v9l-4.3-3H4z" /><path d="M18.5 9.2a4.2 4.2 0 0 1 0 5.6M20.7 6.8a7.6 7.6 0 0 1 0 10.4" /></svg>
+              <span>{rabbitWhistleUsed ? 'WHISTLE SENT' : 'WHISTLE RABBIT'}</span>
+            </button>
+          </div>
         </>
       )}
       <header className="bar">

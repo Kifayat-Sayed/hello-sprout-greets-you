@@ -4,6 +4,8 @@ import * as THREE from 'three'
 import { heightAt, rng, PATH } from '../world/terrain'
 import { live } from '../store'
 
+const STORY_MODE = new URLSearchParams(window.location.search).get('story') === '1'
+
 // CPU copy of the GPU wind (shaders/wind.js) so a landed butterfly rides its swaying flower
 export function windJS(x, z, k, flex, t) {
   const g = 0.6 + 0.4 * Math.sin(t * 0.21 + x * 0.013) + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(t * 0.37 - x * 0.05 - z * 0.035), 6)
@@ -87,13 +89,14 @@ function wingMaterial(texture) {
 
 const FORMATION_PHRASE = '9 12 25 SARHA'
 const FORMATION_FONT_SIZE = 168
+const FORMATION_GLYPH_COUNT = Array.from(FORMATION_PHRASE).filter((character) => character !== ' ').length
 
 function samplePhrasePoints(count) {
   const canvas = document.createElement('canvas')
   canvas.width = 1800
   canvas.height = 280
   const context = canvas.getContext('2d')
-  if (!context) return Array.from({ length: count }, () => ({ x: 0, y: 0 }))
+  if (!context) return Array.from({ length: count }, () => ({ x: 0, y: 0, glyphIndex: 0 }))
 
   context.font = `600 ${FORMATION_FONT_SIZE}px Georgia, serif`
   context.textBaseline = 'alphabetic'
@@ -162,6 +165,7 @@ function samplePhrasePoints(count) {
       points.push({
         x: (point.x - canvas.width / 2) / totalWidth,
         y: (baseline - point.y - FORMATION_FONT_SIZE * 0.48) / FORMATION_FONT_SIZE,
+        glyphIndex,
       })
     }
   })
@@ -175,15 +179,16 @@ const smoothStep = (value) => value * value * (3 - 2 * value)
 function createFormationStates(count, points) {
   return Array.from({ length: count }, (_, index) => {
     const random = rng(991 + index * 73)
-    const point = points[index] || { x: 0, y: 0 }
+    const point = points[index] || { x: 0, y: 0, glyphIndex: 0 }
     return {
       random,
-      pattern: [1, 0, 4, 2, 0, 1, 0, 5][index % 8] ?? 0,
+      pattern: [1, 2, 4, 5, 1, 2, 4, 5][index % 8] ?? 0,
       phase: random() * Math.PI * 2,
       frequency: 7.8 + random() * 4.7,
       size: 0.19 + random() * 0.055,
       normalizedX: point.x,
       normalizedY: point.y,
+      glyphIndex: point.glyphIndex,
       start: new THREE.Vector3(),
       staging: new THREE.Vector3(),
       target: new THREE.Vector3(),
@@ -201,7 +206,7 @@ function composeWingMatrix(root, wing, left, angle) {
   return wing.matrix
 }
 
-export function StoryButterflyFormation({ count = 80 }) {
+export function StoryButterflyFormation({ count = 400 }) {
   const { camera, size } = useThree()
   const rootRef = useRef()
   const bodyRef = useRef()
@@ -210,10 +215,12 @@ export function StoryButterflyFormation({ count = 80 }) {
   const rightWingRefs = useRef([])
   const wingObject = useMemo(() => new THREE.Object3D(), [])
   const rootObject = useMemo(() => new THREE.Object3D(), [])
+  const wingRootObject = useMemo(() => new THREE.Object3D(), [])
   const antennaObject = useMemo(() => new THREE.Object3D(), [])
   const leftAntennaMatrix = useMemo(() => new THREE.Matrix4(), [])
   const rightAntennaMatrix = useMemo(() => new THREE.Matrix4(), [])
   const rootMatrix = useMemo(() => new THREE.Matrix4(), [])
+  const wingRootMatrix = useMemo(() => new THREE.Matrix4(), [])
   const leftMatrix = useMemo(() => new THREE.Matrix4(), [])
   const rightMatrix = useMemo(() => new THREE.Matrix4(), [])
   const pointMask = useMemo(() => samplePhrasePoints(count), [count])
@@ -274,15 +281,35 @@ export function StoryButterflyFormation({ count = 80 }) {
       anchor.depth = 22
       const fov = camera instanceof THREE.PerspectiveCamera ? camera.fov : 55
       anchor.viewWidth = 2 * Math.tan((fov * Math.PI) / 360) * anchor.depth * (size.width / Math.max(size.height, 1)) * 0.82
-      anchor.viewHeight = anchor.viewWidth * 0.26
-      anchor.center.copy(camera.position).addScaledVector(anchor.forward, anchor.depth).addScaledVector(anchor.up, 5.1)
+      anchor.viewHeight = anchor.viewWidth * 0.3
+      anchor.center.copy(camera.position).addScaledVector(anchor.forward, anchor.depth).addScaledVector(anchor.up, 4.1)
       anchor.initialized = true
       for (const [index, butterfly] of butterflies.entries()) {
-        const angle = butterfly.random() * Math.PI * 2
-        const radius = 4 + butterfly.random() * 11
-        const startX = camera.position.x + Math.cos(angle) * radius
-        const startZ = camera.position.z + Math.sin(angle) * radius
-        butterfly.start.set(startX, heightAt(startX, startZ) + 0.55 + butterfly.random() * 1.2, startZ)
+        const originKind = index % 3
+        let startX
+        let startZ
+        let startHeight
+        if (originKind === 0) {
+          const angle = butterfly.random() * Math.PI * 2
+          const radius = 4 + butterfly.random() * 8
+          startX = camera.position.x + Math.cos(angle) * radius
+          startZ = camera.position.z + Math.sin(angle) * radius
+          startHeight = heightAt(startX, startZ) + 0.55 + butterfly.random() * 1.2
+        } else if (originKind === 1) {
+          const side = index % 2 === 0 ? -1 : 1
+          const depth = 11 + butterfly.random() * 3
+          const offset = side * anchor.viewWidth * (0.62 + butterfly.random() * 0.16)
+          startX = camera.position.x + anchor.forward.x * depth + anchor.right.x * offset
+          startZ = camera.position.z + anchor.forward.z * depth + anchor.right.z * offset
+          startHeight = heightAt(startX, startZ) + 1.7 + butterfly.random() * 1.4
+        } else {
+          const depth = anchor.depth + 5 + butterfly.random() * 4
+          const offset = (butterfly.random() - 0.5) * anchor.viewWidth * 0.72
+          startX = camera.position.x + anchor.forward.x * depth + anchor.right.x * offset
+          startZ = camera.position.z + anchor.forward.z * depth + anchor.right.z * offset
+          startHeight = heightAt(startX, startZ) + 0.8 + butterfly.random() * 1.5
+        }
+        butterfly.start.set(startX, startHeight, startZ)
         butterfly.position.copy(butterfly.start)
         butterfly.previous.copy(butterfly.start)
         butterfly.target.copy(anchor.center)
@@ -293,7 +320,9 @@ export function StoryButterflyFormation({ count = 80 }) {
           .addScaledVector(anchor.right, (butterfly.random() - 0.5) * 1.1)
         if (index === messengerIndex) anchor.messengerStart.copy(butterfly.target)
       }
-      document.querySelector('[data-scene-wrapper]')?.setAttribute('data-butterfly-formation', FORMATION_PHRASE)
+      const wrapper = document.querySelector('[data-scene-wrapper]')
+      wrapper?.setAttribute('data-butterfly-formation', FORMATION_PHRASE)
+      wrapper?.setAttribute('data-butterfly-count', String(count))
     }
 
     if (!anchor.initialized) return
@@ -311,15 +340,14 @@ export function StoryButterflyFormation({ count = 80 }) {
         camera.getWorldDirection(anchor.forward).normalize()
         anchor.right.crossVectors(anchor.forward, camera.up).normalize()
         anchor.up.set(0, 1, 0).applyQuaternion(camera.quaternion).normalize()
-        anchor.messengerEnd.copy(camera.position)
-          .addScaledVector(anchor.forward, 1.35)
-          .addScaledVector(anchor.up, 0.16)
-          .addScaledVector(anchor.right, 0.28)
+        const rabbit = live.rabbitWorldPosition
+        anchor.messengerEnd.set(rabbit.x, rabbit.y + 0.42, rabbit.z)
+          .addScaledVector(anchor.right, 0.32)
         anchor.messengerControlOne.copy(anchor.messengerStart).lerp(anchor.messengerEnd, 0.28)
-          .addScaledVector(anchor.up, 5.2)
+          .addScaledVector(anchor.up, 3.8)
           .addScaledVector(anchor.right, -0.8)
         anchor.messengerControlTwo.copy(anchor.messengerStart).lerp(anchor.messengerEnd, 0.78)
-          .addScaledVector(anchor.up, 2.8)
+          .addScaledVector(anchor.up, 1.8)
           .addScaledVector(anchor.right, 0.45)
         const flight = smoothStep(clamp01(progress / 0.78))
         const inverse = 1 - flight
@@ -329,16 +357,15 @@ export function StoryButterflyFormation({ count = 80 }) {
           .addScaledVector(anchor.messengerEnd, flight ** 3)
         messenger.position.copy(anchor.messengerA)
       }
-    } else if (stage === 'rabbit-presents-letter' || stage === 'letter-prompt') {
+    } else if (stage === 'rabbit-final-approaches' || stage === 'rabbit-presents-letter' || stage === 'letter-prompt') {
       const messenger = butterflies[messengerIndex]
       if (messenger) {
         camera.getWorldDirection(anchor.forward).normalize()
         anchor.right.crossVectors(anchor.forward, camera.up).normalize()
         anchor.up.set(0, 1, 0).applyQuaternion(camera.quaternion).normalize()
-        anchor.messengerEnd.copy(camera.position)
-          .addScaledVector(anchor.forward, 1.35)
-          .addScaledVector(anchor.up, 0.16)
-          .addScaledVector(anchor.right, 0.28)
+        const rabbit = live.rabbitWorldPosition
+        anchor.messengerEnd.set(rabbit.x, rabbit.y + 0.42, rabbit.z)
+          .addScaledVector(anchor.right, 0.32)
         messenger.position.copy(anchor.messengerEnd)
           .addScaledVector(anchor.up, Math.sin(live.time * 2.1 + messenger.phase) * 0.035)
       }
@@ -351,11 +378,13 @@ export function StoryButterflyFormation({ count = 80 }) {
         butterfly.position.copy(butterfly.start).lerp(butterfly.staging, local)
         butterfly.position.addScaledVector(anchor.up, Math.sin(local * Math.PI) * (0.25 + (index % 4) * 0.09))
       } else if (stage === 'butterflies-form-text') {
-        const delay = (index / Math.max(count - 1, 1)) * 0.46
+        const characterDelay = (butterfly.glyphIndex / Math.max(FORMATION_GLYPH_COUNT - 1, 1)) * 0.7
+        const butterflyDelay = (index % 7) * 0.012
+        const delay = Math.min(0.82, characterDelay + butterflyDelay)
         const local = smoothStep(clamp01((progress - delay) / (1 - delay)))
         butterfly.position.copy(butterfly.staging).lerp(butterfly.target, local)
         butterfly.position.addScaledVector(anchor.up, Math.sin(live.time * 2.2 + butterfly.phase) * 0.035)
-      } else if (stage !== 'messenger-butterfly-approaches' && stage !== 'rabbit-presents-letter' && stage !== 'letter-prompt') {
+      } else if (stage !== 'messenger-butterfly-approaches' && stage !== 'rabbit-final-approaches' && stage !== 'rabbit-presents-letter' && stage !== 'letter-prompt') {
         butterfly.position.copy(butterfly.target)
           .addScaledVector(anchor.up, Math.sin(live.time * 2.1 + butterfly.phase) * 0.035)
           .addScaledVector(anchor.right, Math.sin(live.time * 1.5 + butterfly.phase * 0.7) * 0.018)
@@ -370,11 +399,8 @@ export function StoryButterflyFormation({ count = 80 }) {
       const waveRoll = Math.sin(live.time * 0.65 + butterfly.phase) * 0.08
       let scale = butterfly.size
 
-      if (index === messengerIndex && !messengerInFlight && (stage === 'rabbit-presents-letter' || stage === 'letter-prompt')) {
-        scale = 0.44
-      }
-      if (index === messengerIndex && messengerInFlight) {
-        scale = 0.2 + 0.24 * smoothStep(clamp01(progress / 0.78))
+      if (index === messengerIndex && !messengerInFlight && (stage === 'rabbit-final-approaches' || stage === 'rabbit-presents-letter' || stage === 'letter-prompt')) {
+        scale = butterfly.size * 0.82
       }
       rootObject.position.copy(butterfly.position)
       rootObject.rotation.set(-dy * 0.22, yaw, waveRoll, 'YXZ')
@@ -383,10 +409,20 @@ export function StoryButterflyFormation({ count = 80 }) {
       rootMatrix.copy(rootObject.matrix)
       activeBody.setMatrixAt(index, rootMatrix)
 
-      const leftLocal = composeWingMatrix(rootObject, wingObject, true, flap)
-      leftMatrix.multiplyMatrices(rootMatrix, leftLocal)
-      const rightLocal = composeWingMatrix(rootObject, wingObject, false, flap)
-      rightMatrix.multiplyMatrices(rootMatrix, rightLocal)
+      wingRootObject.position.copy(butterfly.position)
+      wingRootObject.rotation.set(
+        -Math.PI / 2,
+        Math.atan2(camera.position.x - butterfly.position.x, camera.position.z - butterfly.position.z),
+        waveRoll,
+      )
+      wingRootObject.scale.setScalar(scale)
+      wingRootObject.updateMatrix()
+      wingRootMatrix.copy(wingRootObject.matrix)
+
+      const leftLocal = composeWingMatrix(wingRootObject, wingObject, true, flap)
+      leftMatrix.multiplyMatrices(wingRootMatrix, leftLocal)
+      const rightLocal = composeWingMatrix(wingRootObject, wingObject, false, flap)
+      rightMatrix.multiplyMatrices(wingRootMatrix, rightLocal)
 
       for (let patternIndex = 0; patternIndex < groups.length; patternIndex += 1) {
         const indices = groups[patternIndex]
@@ -462,13 +498,13 @@ function Butterfly({ seed, home }) {
   const newWander = () => {
     // wander near the viewer's stretch of the valley so they're seen
     const c = camera.position
-    if (st.R() < 0.18) {
-      // a pass close in front of the lens
+    if (!STORY_MODE && st.R() < 0.18) {
+      // Preserve the original close pass outside the guided love-story mode.
       const fwd = tmp.set(0, 0, -1).applyQuaternion(camera.quaternion)
       st.target.set(c.x + fwd.x * 1.4 + (st.R() - 0.5) * 0.8, c.y + (st.R() - 0.5) * 0.3, c.z + fwd.z * 1.4 + (st.R() - 0.5) * 0.8)
       return
     }
-    const a = st.R() * Math.PI * 2, d = 2 + st.R() * 10
+    const a = st.R() * Math.PI * 2, d = STORY_MODE ? 3.8 + st.R() * 8 : 2 + st.R() * 10
     const x = c.x + Math.cos(a) * d, z = c.z - 3 + Math.sin(a) * d
     st.target.set(x, heightAt(x, z) + 0.7 + st.R() * 1.1, z)
   }

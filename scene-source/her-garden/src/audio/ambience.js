@@ -1,6 +1,32 @@
 // Synthesised garden ambience (no audio files): wind, rustling leaves and distant birdsong.
 // Created only after a user gesture, as browsers require.
-let ctx = null, master = null, timers = []
+let ctx = null, master = null, timers = [], whistleCtx = null
+
+export function playRabbitWhistle() {
+  try {
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext
+    if (!AudioContextConstructor) return
+    whistleCtx ??= new AudioContextConstructor()
+    const context = whistleCtx
+    void context.resume().catch(() => undefined)
+    const start = context.currentTime + 0.015
+    const oscillator = context.createOscillator()
+    const envelope = context.createGain()
+    oscillator.type = 'sine'
+    oscillator.frequency.setValueAtTime(1580, start)
+    oscillator.frequency.exponentialRampToValueAtTime(2030, start + 0.16)
+    oscillator.frequency.exponentialRampToValueAtTime(1740, start + 0.38)
+    oscillator.frequency.exponentialRampToValueAtTime(1500, start + 0.54)
+    envelope.gain.setValueAtTime(0.0001, start)
+    envelope.gain.exponentialRampToValueAtTime(0.035, start + 0.035)
+    envelope.gain.exponentialRampToValueAtTime(0.0001, start + 0.56)
+    oscillator.connect(envelope).connect(context.destination)
+    oscillator.start(start)
+    oscillator.stop(start + 0.58)
+  } catch {
+    // The rabbit interaction continues if this browser blocks audio.
+  }
+}
 
 function noiseBuffer(c, seconds = 3) {
   const b = c.createBuffer(1, c.sampleRate * seconds, c.sampleRate)
