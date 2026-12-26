@@ -26,6 +26,7 @@ describe("Garden rendering stability", () => {
     const low = GARDEN_RENDER_CONFIG.quality.low;
     const high = GARDEN_RENDER_CONFIG.quality.high;
     expect(low.terrainSegments).toBeLessThan(high.terrainSegments);
+    expect(low.grassCount).toBeLessThan(high.grassCount);
     expect(low.grassSegments).toBeLessThan(high.grassSegments);
     expect(low.photoCardSegments.x * low.photoCardSegments.y).toBeLessThan(
       high.photoCardSegments.x * high.photoCardSegments.y,

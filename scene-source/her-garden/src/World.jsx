@@ -65,6 +65,7 @@ const FX = new URLSearchParams(window.location.search).get('fx') !== '0' // ?fx=
 
 export default function World({ quality = 'high' }) {
   const q = { ...(QUALITY[quality] || QUALITY.high), ...(GARDEN_RENDER_CONFIG.quality[quality] || GARDEN_RENDER_CONFIG.quality.high) }
+  const grassCount = q.grassCount ?? q.grass
   return (
     <>
       <Clock />
@@ -75,7 +76,7 @@ export default function World({ quality = 'high' }) {
       <Sky />
       <Clouds />
       <Terrain segments={q.terrainSegments} />
-      <Grass count={REEL ? Math.round(q.grass * 0.5) : q.grass} segments={q.grassSegments} />
+      <Grass count={REEL ? Math.round(grassCount * 0.5) : grassCount} segments={q.grassSegments} />
       {REEL && !location.search.includes('nog') && <RealGrass />}
       <LeafSprites count={q.leaves} />
       <SpriteFlowers count={q.sprites} />
