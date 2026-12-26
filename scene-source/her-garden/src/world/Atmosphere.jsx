@@ -18,23 +18,26 @@ export function Pollen({ count = 1600 }) {
     g.setAttribute('aSeed', new THREE.BufferAttribute(s, 1))
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { ...camU, uTime: windUniforms.uTime, uPx: { value: Math.min(window.devicePixelRatio, 2) } },
+      uniforms: { ...camU, uTime: windUniforms.uTime, uPx: { value: 1 } },
       vertexShader: `uniform vec3 uCam; uniform float uTime, uPx; attribute float aSeed; varying float vA;
         void main(){
           vec3 p = position + vec3(uTime * (0.25 + aSeed * 0.3), sin(uTime * 0.4 + aSeed * 30.0) * 0.6, uTime * 0.1);
           p = mod(p - uCam + vec3(15.0, 1.0, 15.0), vec3(30.0, 10.0, 30.0)) + uCam - vec3(15.0, 1.0, 15.0);
           vec4 mv = viewMatrix * vec4(p, 1.0);
           gl_PointSize = (1.0 + aSeed * 2.2) * uPx * 6.0 / -mv.z * 4.0;
-          vA = (0.35 + 0.65 * pow(max(0.5 + 0.5 * sin(uTime * (0.8 + aSeed) + aSeed * 50.0), 0.0), 2.0)) * smoothstep(30.0, 4.0, -mv.z);
+          vA = (0.35 + 0.65 * pow(max(0.5 + 0.5 * sin(uTime * (0.8 + aSeed) + aSeed * 50.0), 0.0), 2.0)) * (1.0 - smoothstep(4.0, 30.0, -mv.z));
           gl_Position = projectionMatrix * mv;
         }`,
-      fragmentShader: `varying float vA; void main(){ float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.0, d) * vA * 0.55; gl_FragColor = vec4(vec3(1.0, 0.9, 0.55) * a, 1.0); }`,
+      fragmentShader: `varying float vA; void main(){ float d = length(gl_PointCoord - 0.5); float a = (1.0 - smoothstep(0.0, 0.5, d)) * vA * 0.55; gl_FragColor = vec4(vec3(1.0, 0.9, 0.55) * a, 1.0); }`,
     })
     const o = new THREE.Points(g, m)
     o.frustumCulled = false
     return o
   }, [count])
-  useFrame(({ camera }) => camU.uCam.value.copy(camera.position))
+  useFrame(({ camera, viewport }) => {
+    camU.uCam.value.copy(camera.position)
+    pts.material.uniforms.uPx.value = viewport.dpr
+  })
   return <primitive object={pts} />
 }
 
@@ -92,8 +95,8 @@ export function LightRays() {
         fragmentShader: `uniform float uTime; varying vec2 vUv;
           void main(){
             float band = 0.0;
-            for (int i = 0; i < 4; i++) { float f = float(i); band += smoothstep(0.08, 0.0, abs(fract(vUv.x * 1.3 + f * 0.27 + sin(uTime * 0.05 + f) * 0.05) - 0.5)) * (0.5 + 0.5 * sin(uTime * 0.3 + f * 2.0)); }
-            float a = band * smoothstep(0.0, 0.45, vUv.y) * smoothstep(1.0, 0.6, vUv.y) * smoothstep(0.0, 0.3, vUv.x) * smoothstep(1.0, 0.7, vUv.x) * 0.012;
+            for (int i = 0; i < 4; i++) { float f = float(i); band += (1.0 - smoothstep(0.0, 0.08, abs(fract(vUv.x * 1.3 + f * 0.27 + sin(uTime * 0.05 + f) * 0.05) - 0.5))) * (0.5 + 0.5 * sin(uTime * 0.3 + f * 2.0)); }
+            float a = band * smoothstep(0.0, 0.45, vUv.y) * (1.0 - smoothstep(0.6, 1.0, vUv.y)) * smoothstep(0.0, 0.3, vUv.x) * (1.0 - smoothstep(0.7, 1.0, vUv.x)) * 0.012;
             gl_FragColor = vec4(vec3(1.0, 0.92, 0.72) * a, 1.0);
           }`,
       }),

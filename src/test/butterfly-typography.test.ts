@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   FORMATION_DEPTH_LAYER_COUNT,
   FORMATION_PHRASE,
+  FORMATION_VERTICAL_OFFSET_RATIO,
   sampleFilledGlyphMask,
 } from "@/config/butterflyTypography";
 
@@ -21,6 +22,12 @@ describe("filled butterfly typography sampling", () => {
     expect(FORMATION_PHRASE).toBe("9 12 25 SARHA");
     expect(FORMATION_DEPTH_LAYER_COUNT).toBeGreaterThanOrEqual(3);
     expect(FORMATION_DEPTH_LAYER_COUNT).toBeLessThanOrEqual(5);
+  });
+
+  it("moves the complete formation upward without changing its scale", () => {
+    expect(FORMATION_VERTICAL_OFFSET_RATIO).toBe(0.12);
+    expect(FORMATION_VERTICAL_OFFSET_RATIO).toBeGreaterThanOrEqual(0.1);
+    expect(FORMATION_VERTICAL_OFFSET_RATIO).toBeLessThanOrEqual(0.15);
   });
 
   it("samples across the interior of a thick glyph stroke, not just its outline", () => {

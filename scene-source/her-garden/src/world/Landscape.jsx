@@ -110,8 +110,10 @@ export function Grass({ count = 140000 }) {
     const mat = new THREE.ShaderMaterial({
       vertexShader: grassVert, fragmentShader: grassFrag, side: THREE.DoubleSide,
       uniforms: { ...windUniforms, uSun: { value: SUN }, uFog: { value: FOG.color } },
+      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
     })
     const m = new THREE.Mesh(g, mat)
+    m.name = 'Garden grass blades'
     m.frustumCulled = false
     return m
   }, [count])
@@ -140,7 +142,7 @@ const spriteFlowerVert = /* glsl */ `
     gl_PointSize = clamp(aShape.x * uScale / d, 0.0, 180.0);
     if (gl_PointSize < 1.2) gl_PointSize = d > 300.0 ? 0.0 : 1.2;
     vFog = smoothstep(${fogNear}, ${fogFar}, d);
-    vGlow = uPointerOn * smoothstep(2.4, 0.0, length(root - uPointer.xz));
+    vGlow = uPointerOn * (1.0 - smoothstep(0.0, 2.4, length(root - uPointer.xz)));
     vCol = aCol; vCentre = aCentre; vShape = aShape.yzw;
     gl_Position = projectionMatrix * mv;
   }
@@ -268,7 +270,7 @@ const leafFrag = /* glsl */ `
     if (abs(q.x) > w || abs(q.y) > 0.98) discard;
     vec3 dark = vec3(0.025, 0.12, 0.03), light = vec3(0.17, 0.42, 0.1);
     vec3 col = mix(dark, light, vShade) * (0.75 + 0.35 * (q.y * 0.5 + 0.5));
-    col *= 1.0 - 0.35 * smoothstep(0.03, 0.0, abs(q.x));
+    col *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.03, abs(q.x)));
     col *= 0.85 + 0.15 * (1.0 - abs(q.x) / w);
     gl_FragColor = vec4(mix(col, uFog, vFog), 1.0);
   }
@@ -327,7 +329,7 @@ export function Sky() {
             vec3 nz = vec3(0.012, 0.016, 0.045), nh = vec3(0.05, 0.07, 0.14);
             vec3 nl = mix(nh, nz, pow(smoothstep(0.0, 0.6, h), 0.7)) / uTint;
             vec3 Vn = normalize(vD); vec3 g = Vn * 320.0; vec3 cell = floor(g); float r = hash3(cell);
-            float star = step(0.9965, r) * smoothstep(0.5, 0.0, length(fract(g) - 0.5)) * (1.5 + 4.0 * hash3(cell + 7.0)) * smoothstep(0.03, 0.2, h);
+            float star = step(0.9965, r) * (1.0 - smoothstep(0.0, 0.5, length(fract(g) - 0.5))) * (1.5 + 4.0 * hash3(cell + 7.0)) * smoothstep(0.03, 0.2, h);
             float md = dot(Vn, uMoon);
             float moon = smoothstep(0.99955, 0.99962, md);
             // a few soft grey "seas" on the moon's face

@@ -23,7 +23,11 @@ export default function Overlay() {
     if (rabbitWhistleUsed || sequence.requested || sequence.started) return
     sequence.requested = true
     set({ rabbitWhistleUsed: true })
-    playRabbitWhistle()
+    if (STORY_MODE && window.parent !== window) {
+      window.parent.postMessage({ type: 'story:sfx', cue: 'rabbit-whistle' }, window.location.origin)
+    } else {
+      playRabbitWhistle()
+    }
   }
 
   return (

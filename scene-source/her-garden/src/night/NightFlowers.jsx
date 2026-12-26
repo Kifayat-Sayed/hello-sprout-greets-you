@@ -53,6 +53,7 @@ export default function NightFlowers({ count = 520, from = 0.185, to = 0.4 }) {
     g.instanceCount = count
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
       uniforms: { ...windUniforms, uMap: { value: tex }, uNight: tod.uNight, uDusk: tod.uDusk, uBloomT: tod.uBloomT },
       vertexShader: /* glsl */ `${windGLSL}
         uniform float uNight, uBloomT;
@@ -89,6 +90,7 @@ export default function NightFlowers({ count = 520, from = 0.185, to = 0.4 }) {
         }`,
     })
     const o = new THREE.Mesh(g, m)
+    o.name = 'Night flower cards'
     o.frustumCulled = false
     return o
   }, [tex, count, from, to])

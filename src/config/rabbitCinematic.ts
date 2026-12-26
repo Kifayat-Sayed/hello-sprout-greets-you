@@ -22,6 +22,8 @@ export type RabbitCinematicFrame = {
 
 export type HorizontalPoint = { x: number; z: number };
 
+export const RABBIT_HOP_LANDING_PROGRESS = [0.25, 0.75] as const;
+
 export const RABBIT_CINEMATIC_TIMING = {
   noticeSeconds: 0.9,
   settleSeconds: 0.85,
@@ -45,6 +47,14 @@ export function canOpenRabbitLetter(stage: RabbitCinematicStage) {
 
 export function getRabbitApproachDuration(distance: number) {
   return Math.min(7.2, Math.max(3.4, Math.max(0, distance) / 2.4));
+}
+
+export function getRabbitHopLandingCount(progress: number) {
+  const clampedProgress = Math.max(0, Math.min(1, progress));
+  return RABBIT_HOP_LANDING_PROGRESS.reduce(
+    (count, landingProgress) => count + (clampedProgress >= landingProgress ? 1 : 0),
+    0,
+  );
 }
 
 function writeSegment(

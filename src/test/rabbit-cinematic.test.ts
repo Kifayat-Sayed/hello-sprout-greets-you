@@ -5,6 +5,7 @@ import {
   getCurvedApproachPoint,
   getRabbitFinalApproachStartSeconds,
   getRabbitApproachDuration,
+  getRabbitHopLandingCount,
   getRabbitStopTarget,
   resolveRabbitCinematicFrame,
   RABBIT_CINEMATIC_STAGES,
@@ -49,6 +50,14 @@ describe("the Garden rabbit cinematic", () => {
     expect(getRabbitApproachDuration(0)).toBe(3.4);
     expect(getRabbitApproachDuration(12)).toBeCloseTo(12 / 2.4);
     expect(getRabbitApproachDuration(50)).toBe(7.2);
+  });
+
+  it("fires one landing cue for each actual hop in either approach", () => {
+    expect(getRabbitHopLandingCount(0.24)).toBe(0);
+    expect(getRabbitHopLandingCount(0.25)).toBe(1);
+    expect(getRabbitHopLandingCount(0.74)).toBe(1);
+    expect(getRabbitHopLandingCount(0.75)).toBe(2);
+    expect(getRabbitHopLandingCount(1)).toBe(2);
   });
 
   it("starts only from one explicit whistle, never from locating or proximity", () => {

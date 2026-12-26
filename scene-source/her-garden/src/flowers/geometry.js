@@ -8,8 +8,9 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
 const HEAD = 1.6 // storybook proportions: generous blooms
 
 class Builder {
-  constructor(height) {
+  constructor(height, detail = 1) {
     this.H = height
+    this.detail = Math.max(0.1, Math.min(1, detail))
     this.pos = []
     this.col = []
     this.k = []
@@ -25,6 +26,8 @@ class Builder {
   }
   /** grid surface f(u, v) -> point, colour(u, v) */
   grid(nu, nv, f, color, petal = false) {
+    nu = Math.max(1, Math.ceil(nu * this.detail))
+    nv = Math.max(1, Math.ceil(nv * this.detail))
     const base = this.pos.length / 3
     for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) this.vert(f(i / nu, j / nv), color(i / nu, j / nv), petal)
     for (let i = 0; i < nu; i++)
@@ -119,8 +122,8 @@ const top = (h, bx = 0.04, bz = 0.02) => V(bx * 0.6, h, bz * 0.5)
 export const SPECIES = {
   poppy: {
     name: 'Corn poppy', latin: 'Papaver rhoeas', weight: 1.1, scale: [0.85, 1.25], tints: ['#ffffff'],
-    build() {
-      const h = 0.95, b = new Builder(h), c = top(h)
+    build(detail = 1) {
+      const h = 0.95, b = new Builder(h, detail), c = top(h)
       b.tube(stemCurve(h, 0.08, 0.03), 0.012, 0.009, STEM)
       b.leaf(V(0, 0.12, 0), V(1, 0.5, 0.2), 0.22, 0.04, LEAF)
       b.leaf(V(0, 0.2, 0), V(-0.8, 0.6, -0.3), 0.2, 0.035, LEAF)
@@ -134,8 +137,8 @@ export const SPECIES = {
   },
   rose: {
     name: 'Garden rose', latin: 'Rosa × centifolia', weight: 0.7, scale: [0.85, 1.15], tints: ['#ffffff', '#ffe0ea', '#ffd0dc'],
-    build() {
-      const h = 0.85, b = new Builder(h), c = top(h, 0.03, 0.03)
+    build(detail = 1) {
+      const h = 0.85, b = new Builder(h, detail), c = top(h, 0.03, 0.03)
       b.tube(stemCurve(h, 0.03, 0.03), 0.014, 0.011, C('#3f7a2a'))
       for (const [y, a] of [[0.3, 0.4], [0.5, 2.6], [0.66, 4.4]]) b.leaf(V(0.01, y, 0), V(Math.cos(a), 0.45, Math.sin(a)), 0.13, 0.045, C('#2f6e26'), 0.2, 0.25)
       for (let i = 0; i < 5; i++) b.petal(c.clone().add(V(0, -0.05, 0)), i * 1.257 + 0.3, -0.25, 0.06, 0.02, C('#3f7a2a'), { cup: 0.2, dark: 0.8, segU: 2, segV: 2 })
@@ -150,8 +153,8 @@ export const SPECIES = {
   },
   lavender: {
     name: 'Lavender', latin: 'Lavandula angustifolia', weight: 1.0, scale: [0.9, 1.25], tints: ['#ffffff', '#e8dcff'],
-    build() {
-      const h = 1.0, b = new Builder(h), purple = C('#8566d0')
+    build(detail = 1) {
+      const h = 1.0, b = new Builder(h, detail), purple = C('#8566d0')
       ;[[0, 0, 1.0], [0.06, 0.04, 0.88], [-0.05, 0.05, 0.93], [0.02, -0.06, 0.82]].forEach(([dx, dz, sc]) => {
         const hh = h * sc
         const curve = new THREE.CatmullRomCurve3([V(0, 0, 0), V(dx * 0.6, hh * 0.45, dz * 0.6), V(dx, hh, dz)])
@@ -172,8 +175,8 @@ export const SPECIES = {
   },
   daisy: {
     name: 'Oxeye daisy', latin: 'Leucanthemum vulgare', weight: 1.0, scale: [0.75, 1.1], tints: ['#ffffff'],
-    build() {
-      const h = 0.62, b = new Builder(h), c = top(h, 0.03, 0.01)
+    build(detail = 1) {
+      const h = 0.62, b = new Builder(h, detail), c = top(h, 0.03, 0.01)
       b.tube(stemCurve(h, 0.03, 0.01), 0.008, 0.006, STEM)
       b.leaf(V(0, 0.03, 0), V(1, 0.4, 0.3), 0.14, 0.03, LEAF)
       b.leaf(V(0, 0.03, 0), V(-0.7, 0.4, -0.5), 0.13, 0.03, LEAF)
@@ -184,8 +187,8 @@ export const SPECIES = {
   },
   cosmos: {
     name: 'Cosmos', latin: 'Cosmos bipinnatus', weight: 0.9, scale: [0.9, 1.25], tints: ['#ffffff', '#ffd3e4', '#f59cc4', '#ffffff'],
-    build() {
-      const h = 1.1, b = new Builder(h), c = top(h, 0.06, -0.02)
+    build(detail = 1) {
+      const h = 1.1, b = new Builder(h, detail), c = top(h, 0.06, -0.02)
       b.tube(stemCurve(h, 0.06, -0.02), 0.007, 0.005, C('#5a9a36'))
       for (let i = 0; i < 5; i++) b.leaf(V(0.01, 0.2 + i * 0.13, 0), V(Math.cos(i * 2.4), 0.6, Math.sin(i * 2.4)), 0.12, 0.008, LEAF2, 0.1, 0.2)
       for (let i = 0; i < 8; i++)
@@ -196,8 +199,8 @@ export const SPECIES = {
   },
   cornflower: {
     name: 'Cornflower', latin: 'Centaurea cyanus', weight: 0.8, scale: [0.8, 1.15], tints: ['#ffffff', '#c9d6ff', '#e0e6ff'],
-    build() {
-      const h = 0.78, b = new Builder(h), c = top(h, 0.04, 0.03), blue = C('#3f68e0')
+    build(detail = 1) {
+      const h = 0.78, b = new Builder(h, detail), c = top(h, 0.04, 0.03), blue = C('#3f68e0')
       b.tube(stemCurve(h, 0.04, 0.03), 0.007, 0.005, C('#6f9a5a'))
       b.leaf(V(0, 0.2, 0), V(1, 0.9, 0), 0.16, 0.012, C('#7aa070'), 0.2, 0.2)
       b.leaf(V(0, 0.35, 0), V(-1, 0.9, 0.3), 0.14, 0.01, C('#7aa070'), 0.2, 0.2)
@@ -210,8 +213,8 @@ export const SPECIES = {
   },
   tulip: {
     name: 'Tulip', latin: 'Tulipa gesneriana', weight: 0.8, scale: [0.85, 1.15], tints: ['#ffffff', '#ffffff', '#fff4e0', '#ff9cb8', '#ff5a6a', '#ffe36a'],
-    build() {
-      const h = 0.72, b = new Builder(h), c = top(h, 0.01, 0.0), pink = C('#f7f3ee')
+    build(detail = 1) {
+      const h = 0.72, b = new Builder(h, detail), c = top(h, 0.01, 0.0), pink = C('#f7f3ee')
       b.tube(stemCurve(h, 0.01, 0.0), 0.011, 0.009, C('#5d9a44'))
       b.leaf(V(0, 0.02, 0), V(0.6, 1.4, 0.1), 0.36, 0.05, C('#6aa65a'), 0.6, 0.15)
       b.leaf(V(0, 0.02, 0), V(-0.6, 1.2, -0.3), 0.32, 0.05, C('#6aa65a'), 0.6, 0.2)
@@ -222,8 +225,8 @@ export const SPECIES = {
   },
   marigold: {
     name: 'Marigold', latin: 'Tagetes erecta', weight: 0.8, scale: [0.8, 1.1], tints: ['#ffffff', '#ffe6b0', '#ffd090'],
-    build() {
-      const h = 0.55, b = new Builder(h), c = top(h, 0.02, 0.02), orange = C('#f4921a')
+    build(detail = 1) {
+      const h = 0.55, b = new Builder(h, detail), c = top(h, 0.02, 0.02), orange = C('#f4921a')
       b.tube(stemCurve(h, 0.02, 0.02), 0.012, 0.009, C('#3f7a2a'))
       for (let i = 0; i < 5; i++) b.leaf(V(0, 0.08 + i * 0.07, 0), V(Math.cos(i * 2.2), 0.5, Math.sin(i * 2.2)), 0.12, 0.03, C('#2f6a24'), 0.3, 0.3)
       for (let r = 0; r < 4; r++) {
@@ -237,8 +240,8 @@ export const SPECIES = {
   },
   sunflower: {
     name: 'Sunflower', latin: 'Helianthus annuus', weight: 0.55, scale: [0.9, 1.15], tints: ['#ffffff', '#ffe6a0'],
-    build() {
-      const h = 1.45, b = new Builder(h)
+    build(detail = 1) {
+      const h = 1.45, b = new Builder(h, detail)
       const curve = new THREE.CatmullRomCurve3([V(0, 0, 0), V(0.03, h * 0.5, 0.02), V(0.06, h * 0.9, 0.06), V(0.05, h, 0.12)])
       b.tube(curve, 0.022, 0.016, C('#4f8a2c'), 6, 7)
       for (const [y, a] of [[0.35, 0.3], [0.55, 2.5], [0.75, 4.6], [0.95, 1.4]]) b.leaf(V(0.02, y, 0.01), V(Math.cos(a), 0.35, Math.sin(a)), 0.26, 0.1, C('#3f7f2a'), 0.25, 0.35)
@@ -246,7 +249,7 @@ export const SPECIES = {
       const c = V(0.05, h, 0.14)
       const face = (p) => p.clone().sub(c).applyAxisAngle(V(1, 0, 0), 1.15).add(c)
       const yellow = C('#ffc21a')
-      const sub = new Builder(h)
+      const sub = new Builder(h, detail)
       for (let r = 0; r < 2; r++) for (let i = 0; i < 18; i++)
         sub.petal(c, (i / 18) * Math.PI * 2 + r * 0.17, 0.05 + r * 0.25, 0.1 - r * 0.012, 0.022, yellow, { cup: 0.25, curl: -0.15, dark: 0.7, segU: 3, segV: 2 })
       sub.dome(c.clone().add(V(0, -0.005, 0)), 0.055, 0.02, C('#3a2210'), 7)
@@ -266,8 +269,8 @@ export const SPECIES = {
   },
   iris: {
     name: 'Bearded iris', latin: 'Iris germanica', weight: 0.6, scale: [0.85, 1.1], tints: ['#ffffff', '#e8d8ff', '#d6c4ff'],
-    build() {
-      const h = 0.95, b = new Builder(h), c = top(h, 0.02, 0.0), violet = C('#6a3fc8')
+    build(detail = 1) {
+      const h = 0.95, b = new Builder(h, detail), c = top(h, 0.02, 0.0), violet = C('#6a3fc8')
       b.tube(stemCurve(h, 0.02, 0.0), 0.01, 0.008, C('#5a8a4a'))
       for (let i = 0; i < 4; i++) b.leaf(V(0, 0.01, 0), V(Math.cos(i * 1.6) * 0.25, 1.5, Math.sin(i * 1.6) * 0.25), 0.55, 0.035, C('#6a9a5a'), 0.5, 0.05)
       // three falls (drooping petals with a golden beard) and three upright standards
@@ -282,8 +285,8 @@ export const SPECIES = {
   },
   meadow: {
     name: 'Meadow flower', latin: 'Mixed wildflowers', weight: 1.15, scale: [0.7, 1.15], tints: ['#ffe14a', '#ff9ec8', '#ffffff', '#9fc4ff', '#c79cff', '#ffb36a'],
-    build() {
-      const h = 0.4, b = new Builder(h), c = top(h, 0.02, 0.0)
+    build(detail = 1) {
+      const h = 0.4, b = new Builder(h, detail), c = top(h, 0.02, 0.0)
       b.tube(stemCurve(h, 0.02, 0.0), 0.005, 0.004, STEM, 4, 4)
       b.leaf(V(0, 0.02, 0), V(1, 0.6, 0.2), 0.08, 0.016, LEAF)
       for (let i = 0; i < 5; i++) b.petal(c, (i / 5) * Math.PI * 2, 0.3, 0.05, 0.024, C('#ffffff'), { cup: 0.3, dark: 0.75, segU: 3, segV: 2 })

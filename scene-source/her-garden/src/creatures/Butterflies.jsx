@@ -7,6 +7,7 @@ import {
   FORMATION_DEPTH_LAYER_COUNT,
   FORMATION_MASK_SPACING_PX,
   FORMATION_PHRASE,
+  FORMATION_VERTICAL_OFFSET_RATIO,
   sampleFilledGlyphMask,
 } from '../../../../src/config/butterflyTypography'
 
@@ -100,7 +101,7 @@ function samplePhrasePoints() {
   const canvas = document.createElement('canvas')
   canvas.width = 3200
   canvas.height = 520
-  const context = canvas.getContext('2d')
+  const context = canvas.getContext('2d', { willReadFrequently: true })
   if (!context) return []
 
   context.font = `900 ${FORMATION_FONT_SIZE}px Arial, sans-serif`
@@ -243,7 +244,7 @@ export function StoryButterflyFormation() {
   const wingGeo = useMemo(() => wingGeometry(), [])
   const textures = useMemo(() => PATTERNS.map((pattern) => wingTexture(pattern)), [])
   const materials = useMemo(() => textures.map((texture) => wingMaterial(texture)), [textures])
-  const bodyGeo = useMemo(() => new THREE.CapsuleGeometry(0.035, 0.32, 4, 8), [])
+  const bodyGeo = useMemo(() => new THREE.CapsuleGeometry(0.035, 0.32, 2, 6), [])
   const antennaGeo = useMemo(() => new THREE.CylinderGeometry(0.004, 0.004, 0.22, 3), [])
   const bodyMaterial = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2a2018', roughness: 0.8 }), [])
   const antennaMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: '#1a1410' }), [])
@@ -293,6 +294,8 @@ export function StoryButterflyFormation() {
       anchor.viewWidth = 2 * Math.tan((fov * Math.PI) / 360) * anchor.depth * (size.width / Math.max(size.height, 1)) * 0.82
       anchor.viewHeight = anchor.viewWidth * 0.28
       anchor.center.copy(camera.position).addScaledVector(anchor.forward, anchor.depth).addScaledVector(anchor.up, 4.1)
+      const verticalOffset = anchor.viewHeight * FORMATION_VERTICAL_OFFSET_RATIO
+      anchor.center.y += verticalOffset
       anchor.initialized = true
       for (const [index, butterfly] of butterflies.entries()) {
         const originKind = index % 3
@@ -336,6 +339,7 @@ export function StoryButterflyFormation() {
       wrapper?.setAttribute('data-butterfly-formation', FORMATION_PHRASE)
       wrapper?.setAttribute('data-butterfly-count', String(butterflies.length))
       wrapper?.setAttribute('data-butterfly-depth-layers', String(FORMATION_DEPTH_LAYER_COUNT))
+      wrapper?.setAttribute('data-butterfly-vertical-offset', verticalOffset.toFixed(3))
     }
 
     if (!anchor.initialized) return
@@ -485,124 +489,241 @@ export function StoryButterflyFormation() {
   )
 }
 
-function Butterfly({ seed, home }) {
-  const root = useRef(), lw = useRef(), rw = useRef(), body = useRef()
-  const p = PATTERNS[seed % PATTERNS.length]
-  const tex = useMemo(() => wingTexture(p), [p])
-  const wingGeo = useMemo(() => wingGeometry(), [])
-  const st = useMemo(() => {
-    const R = rng(seed * 13 + 1)
-    const start = PATH.getPointAt(home)
-    return {
-      R, state: 'fly', timer: 4 + R() * 8, pos: new THREE.Vector3(start.x + (R() - 0.5) * 10, heightAt(start.x, start.z) + 1.5, start.z + (R() - 0.5) * 10),
-      vel: new THREE.Vector3(R() - 0.5, 0, R() - 0.5), target: new THREE.Vector3(), flower: null, phase: R() * 10,
-      speed: 0.7 + R() * 0.6, freq: 8 + R() * 5, size: 0.11 + R() * 0.06, home,
-    }
-  }, [seed, home])
-  const { camera } = useThree()
-  const tmp = useMemo(() => new THREE.Vector3(), [])
-
-  const newWander = () => {
-    // wander near the viewer's stretch of the valley so they're seen
-    const c = camera.position
-    if (!STORY_MODE && st.R() < 0.18) {
-      // Preserve the original close pass outside the guided love-story mode.
-      const fwd = tmp.set(0, 0, -1).applyQuaternion(camera.quaternion)
-      st.target.set(c.x + fwd.x * 1.4 + (st.R() - 0.5) * 0.8, c.y + (st.R() - 0.5) * 0.3, c.z + fwd.z * 1.4 + (st.R() - 0.5) * 0.8)
-      return
-    }
-    const a = st.R() * Math.PI * 2, d = STORY_MODE ? 3.8 + st.R() * 8 : 2 + st.R() * 10
-    const x = c.x + Math.cos(a) * d, z = c.z - 3 + Math.sin(a) * d
-    st.target.set(x, heightAt(x, z) + 0.7 + st.R() * 1.1, z)
+function createNaturalButterfly(seed, home) {
+  const R = rng(seed * 13 + 1)
+  const start = PATH.getPointAt(home)
+  return {
+    R,
+    state: 'fly',
+    timer: 4 + R() * 8,
+    pos: new THREE.Vector3(start.x + (R() - 0.5) * 10, heightAt(start.x, start.z) + 1.5, start.z + (R() - 0.5) * 10),
+    renderPosition: new THREE.Vector3(),
+    vel: new THREE.Vector3(R() - 0.5, 0, R() - 0.5),
+    target: new THREE.Vector3(),
+    flower: null,
+    phase: R() * 10,
+    speed: 0.7 + R() * 0.6,
+    freq: 8 + R() * 5,
+    size: 0.11 + R() * 0.06,
+    home,
+    pattern: seed % PATTERNS.length,
+    instanceIndex: 0,
+    wingAngle: 0,
+    landYaw: 0,
   }
+}
 
-  useFrame((_, dtRaw) => {
-    const dt = Math.min(dtRaw, 0.05), t = live.time
-    st.timer -= dt
-    if (st.state === 'fly' || st.state === 'approach') {
-      // butterflies left far behind re-enter from just ahead of the viewer, out of sight
-      if (Math.hypot(st.pos.x - camera.position.x, st.pos.z - camera.position.z) > 22) {
-        const fwd = tmp.set(0, 0, -1).applyQuaternion(camera.quaternion).setY(0).normalize()
-        const a = (st.R() - 0.5) * 1.6, d = 8 + st.R() * 10
-        const x = camera.position.x + (fwd.x * Math.cos(a) - fwd.z * Math.sin(a)) * d
-        const z = camera.position.z + (fwd.z * Math.cos(a) + fwd.x * Math.sin(a)) * d
-        st.pos.set(x, heightAt(x, z) + 0.8 + st.R() * 0.9, z)
-        st.state = 'fly'
-        newWander()
-      }
-      if (st.state === 'fly' && (st.target.lengthSq() === 0 || st.pos.distanceTo(st.target) < 0.6)) newWander()
-      if (st.state === 'fly' && st.timer < 0) {
-        // look for a flower to land on
-        const heads = live.flowerHeads
-        let best = null, bd = 9
-        for (let i = 0; i < 160 && heads.length; i++) {
-          const h = heads[Math.floor(st.R() * heads.length)]
-          const d = Math.hypot(h.x - st.pos.x, h.z - st.pos.z)
-          if (d < bd && h.type !== 'lavender') { bd = d; best = h }
-        }
-        if (best) { st.flower = best; st.state = 'approach' } else st.timer = 3
-      }
-      if (st.state === 'approach') {
-        const [ox, oz] = windJS(st.flower.x, st.flower.z, 1, 0.16 * st.flower.s, t)
-        st.target.set(st.flower.x + ox, st.flower.y + 0.03, st.flower.z + oz)
-        if (st.pos.distanceTo(st.target) < 0.06) { st.state = 'land'; st.timer = 3 + st.R() * 5 }
-      }
-      // steer smoothly toward the target, with a fluttery wobble
-      tmp.copy(st.target).sub(st.pos)
-      const dist = tmp.length()
-      const want = st.state === 'approach' ? Math.min(st.speed, dist * 1.6 + 0.15) : st.speed
-      tmp.normalize().multiplyScalar(want)
-      tmp.x += Math.sin(t * 2.3 + st.phase) * 0.35
-      tmp.y += Math.sin(t * 3.1 + st.phase * 2) * 0.3
-      tmp.z += Math.cos(t * 1.9 + st.phase) * 0.35
-      st.vel.lerp(tmp, 1 - Math.exp(-dt * 2.5))
-      st.pos.addScaledVector(st.vel, dt)
-      const g = heightAt(st.pos.x, st.pos.z) + 0.45
-      if (st.pos.y < g && st.state !== 'approach') st.pos.y += (g - st.pos.y) * 0.2
-      st.phase += dt * st.freq
-      root.current.position.copy(st.pos)
-      root.current.position.y += Math.sin(st.phase) * 0.03 // body bobs with each wingbeat
-      const yaw = Math.atan2(st.vel.x, st.vel.z)
-      root.current.rotation.set(-st.vel.y * 0.25, yaw, 0, 'YXZ')
-      lw.current.rotation.z = 0.25 + 1.05 * (0.5 + 0.5 * Math.sin(st.phase))
-    } else {
-      // resting on a petal: wings open and close slowly; rides the flower in the breeze
-      const [ox, oz] = windJS(st.flower.x, st.flower.z, 1, 0.16 * st.flower.s, t)
-      root.current.position.set(st.flower.x + ox, st.flower.y + 0.03, st.flower.z + oz)
-      root.current.rotation.x = 0
-      root.current.rotation.y += dt * 0.05
-      const slow = 0.5 + 0.5 * Math.sin(t * 1.6 + st.phase)
-      lw.current.rotation.z = 0.2 + 1.2 * slow
-      if (st.timer < 0) {
-        st.state = 'fly'
-        st.timer = 6 + st.R() * 10
-        st.pos.copy(root.current.position)
-        st.vel.set(st.R() - 0.5, 1.2, st.R() - 0.5)
-        newWander()
-      }
-    }
-    rw.current.rotation.z = -lw.current.rotation.z
-  })
-
-  const mat = useMemo(() => wingMaterial(tex), [tex])
-  return (
-    <group ref={root} scale={st.size * 1.15}>
-      <group ref={lw}><mesh geometry={wingGeo} material={mat} scale={[0.5, 1, 0.5]} castShadow /></group>
-      <group ref={rw}><mesh geometry={wingGeo} material={mat} scale={[-0.5, 1, 0.5]} castShadow /></group>
-      <mesh ref={body} rotation-x={Math.PI / 2}>
-        <capsuleGeometry args={[0.035, 0.32, 4, 8]} />
-        <meshStandardMaterial color="#2a2018" roughness={0.8} />
-      </mesh>
-      {[-1, 1].map((s) => (
-        <mesh key={s} position={[s * 0.03, 0.05, 0.2]} rotation={[-0.9, 0, s * 0.35]}>
-          <cylinderGeometry args={[0.004, 0.004, 0.22, 3]} />
-          <meshBasicMaterial color="#1a1410" />
-        </mesh>
-      ))}
-    </group>
-  )
+function chooseNaturalButterflyWander(butterfly, camera, temporary) {
+  const center = camera.position
+  if (!STORY_MODE && butterfly.R() < 0.18) {
+    const forward = temporary.set(0, 0, -1).applyQuaternion(camera.quaternion)
+    butterfly.target.set(
+      center.x + forward.x * 1.4 + (butterfly.R() - 0.5) * 0.8,
+      center.y + (butterfly.R() - 0.5) * 0.3,
+      center.z + forward.z * 1.4 + (butterfly.R() - 0.5) * 0.8,
+    )
+    return
+  }
+  const angle = butterfly.R() * Math.PI * 2
+  const distance = STORY_MODE ? 3.8 + butterfly.R() * 8 : 2 + butterfly.R() * 10
+  const x = center.x + Math.cos(angle) * distance
+  const z = center.z - 3 + Math.sin(angle) * distance
+  butterfly.target.set(x, heightAt(x, z) + 0.7 + butterfly.R() * 1.1, z)
 }
 
 export default function Butterflies({ count = 22 }) {
-  return Array.from({ length: count }, (_, i) => <Butterfly key={i} seed={i + 1} home={(i + 0.5) / count} />)
+  const { camera } = useThree()
+  const butterflies = useMemo(
+    () => Array.from({ length: count }, (_, index) => createNaturalButterfly(index + 1, (index + 0.5) / count)),
+    [count],
+  )
+  const patternGroups = useMemo(() => {
+    const groups = Array.from({ length: PATTERNS.length }, () => [])
+    butterflies.forEach((butterfly, index) => {
+      const group = groups[butterfly.pattern]
+      if (!group) return
+      butterfly.instanceIndex = group.length
+      group.push(index)
+    })
+    return groups
+  }, [butterflies])
+  const wingGeo = useMemo(() => wingGeometry(), [])
+  const textures = useMemo(() => PATTERNS.map((pattern) => wingTexture(pattern)), [])
+  const wingMaterials = useMemo(() => textures.map((texture) => wingMaterial(texture)), [textures])
+  const bodyGeo = useMemo(() => new THREE.CapsuleGeometry(0.035, 0.32, 4, 8), [])
+  const antennaGeo = useMemo(() => new THREE.CylinderGeometry(0.004, 0.004, 0.22, 3), [])
+  const bodyMaterial = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2a2018', roughness: 0.8 }), [])
+  const antennaMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: '#1a1410' }), [])
+  const leftWingRefs = useRef([])
+  const rightWingRefs = useRef([])
+  const bodyRef = useRef()
+  const antennaRef = useRef()
+  const temporary = useMemo(() => new THREE.Vector3(), [])
+  const rootObject = useMemo(() => new THREE.Object3D(), [])
+  const wingObject = useMemo(() => new THREE.Object3D(), [])
+  const bodyObject = useMemo(() => new THREE.Object3D(), [])
+  const antennaObject = useMemo(() => new THREE.Object3D(), [])
+  const rootMatrix = useMemo(() => new THREE.Matrix4(), [])
+  const bodyMatrix = useMemo(() => new THREE.Matrix4(), [])
+  const leftWingMatrix = useMemo(() => new THREE.Matrix4(), [])
+  const rightWingMatrix = useMemo(() => new THREE.Matrix4(), [])
+  const antennaMatrix = useMemo(() => new THREE.Matrix4(), [])
+
+  useEffect(() => () => {
+    wingGeo.dispose()
+    bodyGeo.dispose()
+    antennaGeo.dispose()
+    bodyMaterial.dispose()
+    antennaMaterial.dispose()
+    wingMaterials.forEach((material) => material.dispose())
+    textures.forEach((texture) => texture.dispose())
+  }, [antennaGeo, antennaMaterial, bodyGeo, bodyMaterial, textures, wingGeo, wingMaterials])
+
+  useFrame((_, deltaRaw) => {
+    const dt = Math.min(deltaRaw, 0.05)
+    const t = live.time
+
+    for (const [index, butterfly] of butterflies.entries()) {
+      butterfly.timer -= dt
+      if (butterfly.state === 'fly' || butterfly.state === 'approach') {
+        if (Math.hypot(butterfly.pos.x - camera.position.x, butterfly.pos.z - camera.position.z) > 22) {
+          const forward = temporary.set(0, 0, -1).applyQuaternion(camera.quaternion).setY(0).normalize()
+          const angle = (butterfly.R() - 0.5) * 1.6
+          const distance = 8 + butterfly.R() * 10
+          const x = camera.position.x + (forward.x * Math.cos(angle) - forward.z * Math.sin(angle)) * distance
+          const z = camera.position.z + (forward.z * Math.cos(angle) + forward.x * Math.sin(angle)) * distance
+          butterfly.pos.set(x, heightAt(x, z) + 0.8 + butterfly.R() * 0.9, z)
+          butterfly.state = 'fly'
+          chooseNaturalButterflyWander(butterfly, camera, temporary)
+        }
+        if (butterfly.state === 'fly' && (butterfly.target.lengthSq() === 0 || butterfly.pos.distanceTo(butterfly.target) < 0.6)) {
+          chooseNaturalButterflyWander(butterfly, camera, temporary)
+        }
+        if (butterfly.state === 'fly' && butterfly.timer < 0) {
+          let best = null
+          let bestDistance = 9
+          const heads = live.flowerHeads
+          for (let tries = 0; tries < 160 && heads.length; tries += 1) {
+            const head = heads[Math.floor(butterfly.R() * heads.length)]
+            if (!head) continue
+            const distance = Math.hypot(head.x - butterfly.pos.x, head.z - butterfly.pos.z)
+            if (distance < bestDistance && head.type !== 'lavender') {
+              bestDistance = distance
+              best = head
+            }
+          }
+          if (best) {
+            butterfly.flower = best
+            butterfly.state = 'approach'
+          } else {
+            butterfly.timer = 3
+          }
+        }
+        if (butterfly.state === 'approach' && butterfly.flower) {
+          const [offsetX, offsetZ] = windJS(butterfly.flower.x, butterfly.flower.z, 1, 0.16 * butterfly.flower.s, t)
+          butterfly.target.set(butterfly.flower.x + offsetX, butterfly.flower.y + 0.03, butterfly.flower.z + offsetZ)
+          if (butterfly.pos.distanceTo(butterfly.target) < 0.06) {
+            butterfly.state = 'land'
+            butterfly.timer = 3 + butterfly.R() * 5
+            butterfly.landYaw = Math.atan2(butterfly.vel.x, butterfly.vel.z)
+          }
+        }
+        temporary.copy(butterfly.target).sub(butterfly.pos)
+        const distance = temporary.length()
+        const wantedSpeed = butterfly.state === 'approach' ? Math.min(butterfly.speed, distance * 1.6 + 0.15) : butterfly.speed
+        temporary.normalize().multiplyScalar(wantedSpeed)
+        temporary.x += Math.sin(t * 2.3 + butterfly.phase) * 0.35
+        temporary.y += Math.sin(t * 3.1 + butterfly.phase * 2) * 0.3
+        temporary.z += Math.cos(t * 1.9 + butterfly.phase) * 0.35
+        butterfly.vel.lerp(temporary, 1 - Math.exp(-dt * 2.5))
+        butterfly.pos.addScaledVector(butterfly.vel, dt)
+        const ground = heightAt(butterfly.pos.x, butterfly.pos.z) + 0.45
+        if (butterfly.pos.y < ground && butterfly.state !== 'approach') butterfly.pos.y += (ground - butterfly.pos.y) * 0.2
+        butterfly.phase += dt * butterfly.freq
+        butterfly.renderPosition.copy(butterfly.pos)
+        butterfly.renderPosition.y += Math.sin(butterfly.phase) * 0.03
+        rootObject.rotation.set(-butterfly.vel.y * 0.25, Math.atan2(butterfly.vel.x, butterfly.vel.z), 0, 'YXZ')
+        butterfly.wingAngle = 0.25 + 1.05 * (0.5 + 0.5 * Math.sin(butterfly.phase))
+      } else if (butterfly.flower) {
+        const [offsetX, offsetZ] = windJS(butterfly.flower.x, butterfly.flower.z, 1, 0.16 * butterfly.flower.s, t)
+        butterfly.renderPosition.set(butterfly.flower.x + offsetX, butterfly.flower.y + 0.03, butterfly.flower.z + offsetZ)
+        butterfly.landYaw += dt * 0.05
+        rootObject.rotation.set(0, butterfly.landYaw, 0, 'YXZ')
+        butterfly.wingAngle = 0.2 + 1.2 * (0.5 + 0.5 * Math.sin(t * 1.6 + butterfly.phase))
+        if (butterfly.timer < 0) {
+          butterfly.state = 'fly'
+          butterfly.timer = 6 + butterfly.R() * 10
+          butterfly.pos.copy(butterfly.renderPosition)
+          butterfly.vel.set(butterfly.R() - 0.5, 1.2, butterfly.R() - 0.5)
+          chooseNaturalButterflyWander(butterfly, camera, temporary)
+        }
+      }
+
+      rootObject.position.copy(butterfly.renderPosition)
+      rootObject.scale.setScalar(butterfly.size * 1.15)
+      rootObject.updateMatrix()
+      rootMatrix.copy(rootObject.matrix)
+
+      bodyObject.rotation.set(Math.PI / 2, 0, 0)
+      bodyObject.updateMatrix()
+      bodyMatrix.multiplyMatrices(rootMatrix, bodyObject.matrix)
+      bodyRef.current?.setMatrixAt(index, bodyMatrix)
+
+      const leftWings = leftWingRefs.current[butterfly.pattern]
+      const rightWings = rightWingRefs.current[butterfly.pattern]
+      if (leftWings && rightWings) {
+        wingObject.position.set(0, 0, 0)
+        wingObject.rotation.set(0, 0, butterfly.wingAngle)
+        wingObject.scale.set(0.5, 1, 0.5)
+        wingObject.updateMatrix()
+        leftWingMatrix.multiplyMatrices(rootMatrix, wingObject.matrix)
+        leftWings.setMatrixAt(butterfly.instanceIndex * 2, leftWingMatrix)
+
+        wingObject.rotation.z = -butterfly.wingAngle
+        wingObject.scale.x = -0.5
+        wingObject.updateMatrix()
+        rightWingMatrix.multiplyMatrices(rootMatrix, wingObject.matrix)
+        rightWings.setMatrixAt(butterfly.instanceIndex * 2 + 1, rightWingMatrix)
+      }
+
+      for (const side of [-1, 1]) {
+        antennaObject.position.set(side * 0.03, 0.05, 0.2)
+        antennaObject.rotation.set(-0.9, 0, side * 0.35)
+        antennaObject.scale.setScalar(1)
+        antennaObject.updateMatrix()
+        antennaMatrix.multiplyMatrices(rootMatrix, antennaObject.matrix)
+        antennaRef.current?.setMatrixAt(index * 2 + (side === 1 ? 1 : 0), antennaMatrix)
+      }
+    }
+
+    for (let pattern = 0; pattern < patternGroups.length; pattern += 1) {
+      const left = leftWingRefs.current[pattern]
+      const right = rightWingRefs.current[pattern]
+      if (left) left.instanceMatrix.needsUpdate = true
+      if (right) right.instanceMatrix.needsUpdate = true
+    }
+    if (bodyRef.current) bodyRef.current.instanceMatrix.needsUpdate = true
+    if (antennaRef.current) antennaRef.current.instanceMatrix.needsUpdate = true
+  })
+
+  return (
+    <group>
+      {patternGroups.map((indices, pattern) => indices.length > 0 && (
+        <Fragment key={`natural-butterfly-${pattern}`}>
+          <instancedMesh
+            ref={(mesh) => { leftWingRefs.current[pattern] = mesh }}
+            args={[wingGeo, wingMaterials[pattern], indices.length * 2]}
+            frustumCulled={false}
+          />
+          <instancedMesh
+            ref={(mesh) => { rightWingRefs.current[pattern] = mesh }}
+            args={[wingGeo, wingMaterials[pattern], indices.length * 2]}
+            frustumCulled={false}
+          />
+        </Fragment>
+      ))}
+      <instancedMesh ref={bodyRef} args={[bodyGeo, bodyMaterial, butterflies.length]} frustumCulled={false} />
+      <instancedMesh ref={antennaRef} args={[antennaGeo, antennaMaterial, butterflies.length * 2]} frustumCulled={false} />
+    </group>
+  )
 }

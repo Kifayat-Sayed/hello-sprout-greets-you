@@ -1,0 +1,44 @@
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+import { GARDEN_RENDER_CONFIG } from "@/config/gardenRenderConfig";
+
+const gardenShaderFiles = [
+  "scene-source/her-garden/src/flowers/Flowers.jsx",
+  "scene-source/her-garden/src/night/Fireflies.jsx",
+  "scene-source/her-garden/src/night/FireflyHearts.jsx",
+  "scene-source/her-garden/src/shaders/wind.js",
+  "scene-source/her-garden/src/world/Atmosphere.jsx",
+  "scene-source/her-garden/src/world/Landscape.jsx",
+] as const;
+
+describe("Garden rendering stability", () => {
+  it("keeps the depth range inside the precision-safe ratio and fog distance", () => {
+    expect(GARDEN_RENDER_CONFIG.camera.far / GARDEN_RENDER_CONFIG.camera.near).toBeLessThan(10_000);
+    expect(GARDEN_RENDER_CONFIG.camera.far).toBeGreaterThan(230);
+    expect(GARDEN_RENDER_CONFIG.pixelRatio.max).toBeLessThanOrEqual(1.5);
+    expect(GARDEN_RENDER_CONFIG.flowerLod.nearDistance).toBeGreaterThan(0);
+    expect(GARDEN_RENDER_CONFIG.flowerLod.farGeometryScale).toBeLessThan(1);
+    expect(GARDEN_RENDER_CONFIG.flowerLod.updateDistance).toBeGreaterThan(0);
+    expect(GARDEN_RENDER_CONFIG.flowerLod.chunkCount).toBeGreaterThan(1);
+  });
+
+  it("uses defined ascending GLSL smoothstep edges in every Garden shader", async () => {
+    const reversedEdges: string[] = [];
+    const expression = /smoothstep\s*\(\s*(-?(?:\d+(?:\.\d*)?|\.\d+))\s*,\s*(-?(?:\d+(?:\.\d*)?|\.\d+))/g;
+
+    for (const file of gardenShaderFiles) {
+      const source = await readFile(resolve(process.cwd(), file), "utf8");
+      for (const call of source.matchAll(expression)) {
+        const edge0 = Number(call[1] ?? Number.NaN);
+        const edge1 = Number(call[2] ?? Number.NaN);
+        if (Number.isFinite(edge0) && Number.isFinite(edge1) && edge0 >= edge1) {
+          reversedEdges.push(`${file}: ${edge0} -> ${edge1}`);
+        }
+      }
+    }
+
+    expect(reversedEdges).toEqual([]);
+  });
+});

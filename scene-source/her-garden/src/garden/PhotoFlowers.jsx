@@ -231,9 +231,11 @@ function cardMesh(cards, tex, uniforms) {
   const m = new THREE.ShaderMaterial({
     vertexShader: cardVert, fragmentShader: cardFrag, side: THREE.DoubleSide,
     uniforms: { ...windUniforms, ...uniforms, uMap: { value: tex } },
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   })
   m.alphaToCoverage = true
   const mesh = new THREE.Mesh(g, m)
+  mesh.name = 'Photo flower cards'
   mesh.frustumCulled = false
   return mesh
 }
@@ -258,8 +260,10 @@ function stemMesh(stems, uniforms) {
   const m = new THREE.ShaderMaterial({
     vertexShader: stemVert, fragmentShader: stemFrag, side: THREE.DoubleSide,
     uniforms: { ...windUniforms, ...uniforms, uStemA: { value: new THREE.Color('#3d5e1c') }, uStemB: { value: new THREE.Color('#7fa040') } },
+    polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
   })
   const mesh = new THREE.Mesh(g, m)
+  mesh.name = 'Photo flower stems'
   mesh.frustumCulled = false
   return mesh
 }

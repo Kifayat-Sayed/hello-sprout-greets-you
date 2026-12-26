@@ -1,4 +1,5 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
+import { useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { rng, heightAt, PATH } from '../world/terrain'
 import { windUniforms } from '../shaders/wind'
@@ -6,6 +7,7 @@ import { tod } from './tod'
 
 /** fireflies: tiny warm lights that wake up after sunset, drift low over the flowers and blink */
 export default function Fireflies({ count = 1400, from = 0.17, to = 0.42 }) {
+  const pixelRatio = useThree((state) => state.viewport.dpr)
   const pts = useMemo(() => {
     const R = rng(77), p = new Float32Array(count * 3), s = new Float32Array(count * 4), a = new THREE.Vector3(), b = new THREE.Vector3()
     for (let i = 0; i < count; i++) {
@@ -21,7 +23,7 @@ export default function Fireflies({ count = 1400, from = 0.17, to = 0.42 }) {
     g.setAttribute('aS', new THREE.BufferAttribute(s, 4))
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { uTime: windUniforms.uTime, uNight: tod.uNight, uPx: { value: Math.min(window.devicePixelRatio, 2) } },
+      uniforms: { uTime: windUniforms.uTime, uNight: tod.uNight, uPx: { value: 1 } },
       vertexShader: /* glsl */ `uniform float uTime, uNight, uPx; attribute vec4 aS; varying float vA;
         void main(){
           float t = uTime;
@@ -29,16 +31,19 @@ export default function Fireflies({ count = 1400, from = 0.17, to = 0.42 }) {
           vec4 mv = viewMatrix * vec4(p, 1.0);
           float blink = pow(max(0.0, sin(t * (1.2 + aS.w * 1.6) + aS.x * 60.0)), 3.0);
           float wake = smoothstep(0.35 + aS.y * 0.45, 0.6 + aS.y * 0.4, uNight);
-          vA = wake * (0.15 + 0.85 * blink) * smoothstep(40.0, 6.0, -mv.z) * smoothstep(0.8, 2.5, -mv.z);
+          vA = wake * (0.15 + 0.85 * blink) * (1.0 - smoothstep(6.0, 40.0, -mv.z)) * smoothstep(0.8, 2.5, -mv.z);
           gl_PointSize = min((2.0 + aS.z * 2.5) * uPx * 20.0 / -mv.z, 14.0 * uPx);
           gl_Position = projectionMatrix * mv;
         }`,
-      fragmentShader: /* glsl */ `varying float vA; void main(){ float d = length(gl_PointCoord - 0.5); float core = smoothstep(0.5, 0.0, d); core *= core;
+      fragmentShader: /* glsl */ `varying float vA; void main(){ float d = length(gl_PointCoord - 0.5); float core = 1.0 - smoothstep(0.0, 0.5, d); core *= core;
           gl_FragColor = vec4(vec3(1.0, 0.86, 0.38) * core * vA * 14.0, 1.0); }`,
     })
     const o = new THREE.Points(g, m)
     o.frustumCulled = false
     return o
   }, [count, from, to])
+  useEffect(() => {
+    pts.material.uniforms.uPx.value = pixelRatio
+  }, [pixelRatio, pts])
   return <primitive object={pts} />
 }

@@ -40,7 +40,7 @@ describe("supplied story soundtrack", () => {
     expect(screen.getByTestId("experience-app")).toHaveAttribute("data-state", "letter-opening");
     expect(container.querySelector("audio")).toBe(audio);
     expect(play).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Mute background music" }));
-    expect(screen.getByRole("button", { name: "Unmute background music" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Mute story sound" }));
+    expect(screen.getByRole("button", { name: "Unmute story sound" })).toHaveAttribute("aria-pressed", "true");
   });
 });

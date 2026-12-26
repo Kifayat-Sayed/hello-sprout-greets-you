@@ -13,6 +13,16 @@ import { EXPERIENCE_AUDIO } from "@/config/experienceAudio";
 import { FINAL_MESSAGE_CONFIG } from "@/config/finalMessageConfig";
 import { LETTER_CONFIG } from "@/config/letterConfig";
 import {
+  createStorySfxBus,
+  isStorySfxCue,
+  playStorySfx,
+  prepareStorySfx,
+  setStorySfxMuted,
+  startButterflySoundscape,
+  type ButterflySoundscape,
+  type StorySfxCue,
+} from "@/lib/story-sfx";
+import {
   EXPERIENCE_STATES,
   transitionExperience,
   type ExperienceEvent,
@@ -92,6 +102,9 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const musicGainRef = useRef<GainNode | null>(null);
+  const sfxGainRef = useRef<GainNode | null>(null);
+  const butterflySoundscapeRef = useRef<ButterflySoundscape | null>(null);
+  const butterflyStageRef = useRef<"emerging" | "forming" | null>(null);
   const volumeFrameRef = useRef<number | null>(null);
   const letterRef = useRef<HTMLElement>(null);
   const sakuraFrameRef = useRef<HTMLIFrameElement>(null);
@@ -157,9 +170,12 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
           gain.gain.value = 0;
           source.connect(gain);
           gain.connect(context.destination);
+          const sfxBus = createStorySfxBus(context, mutedRef.current);
+          prepareStorySfx(context);
           audio.volume = 1;
           audioContextRef.current = context;
           musicGainRef.current = gain;
+          sfxGainRef.current = sfxBus;
         } else {
           audio.volume = 0;
         }
@@ -169,6 +185,50 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
       audio.volume = 0;
     }
   }, []);
+
+  const playImmediateSfx = useCallback((cue: StorySfxCue) => {
+    const context = audioContextRef.current;
+    const bus = sfxGainRef.current;
+    if (!context || !bus || mutedRef.current) return;
+    try {
+      playStorySfx(context, bus, cue);
+    } catch {
+      // The story continues if this browser cannot schedule an effect.
+    }
+  }, []);
+
+  const dispatchGardenSfx = useCallback((cue: StorySfxCue) => {
+    const context = audioContextRef.current;
+    const bus = sfxGainRef.current;
+
+    if (cue === "butterfly-emerge") {
+      butterflyStageRef.current = "emerging";
+      butterflySoundscapeRef.current?.stop();
+      butterflySoundscapeRef.current = null;
+      if (context && bus && !mutedRef.current) {
+        butterflySoundscapeRef.current = startButterflySoundscape(context, bus);
+      }
+      return;
+    }
+
+    if (cue === "butterfly-forming") {
+      butterflyStageRef.current = "forming";
+      if (!context || !bus || mutedRef.current) return;
+      butterflySoundscapeRef.current ??= startButterflySoundscape(context, bus);
+      butterflySoundscapeRef.current.intensify();
+      return;
+    }
+
+    if (cue === "butterfly-complete") {
+      butterflyStageRef.current = null;
+      butterflySoundscapeRef.current?.stop();
+      butterflySoundscapeRef.current = null;
+      playImmediateSfx(cue);
+      return;
+    }
+
+    playImmediateSfx(cue);
+  }, [playImmediateSfx]);
 
   const beginExperience = useCallback(() => {
     if (startedRef.current) return;
@@ -187,12 +247,13 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
     ) return;
     letterPromptReadyRef.current = false;
     setLetterPromptReady(false);
+    playImmediateSfx("letter-open");
     gardenFrameRef.current?.contentWindow?.postMessage(
       { type: "story:interact-rabbit" },
       window.location.origin,
     );
     dispatch({ type: "RABBIT_INTERACT" });
-  }, [dispatch]);
+  }, [dispatch, playImmediateSfx]);
 
   const finishFlowerTransition = useCallback(() => {
     if (
@@ -221,7 +282,13 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
       }
 
       if (event.source === gardenFrameRef.current?.contentWindow) {
-        if (type === "story:garden-ready") {
+        if (type === "story:sfx") {
+          const data = event.data;
+          const cue = typeof data === "object" && data !== null
+            ? (data as Record<string, unknown>)["cue"]
+            : null;
+          if (isStorySfxCue(cue)) dispatchGardenSfx(cue);
+        } else if (type === "story:garden-ready") {
           setGardenReady(true);
           if (
             GARDEN_STATES.has(stateRef.current) &&
@@ -255,7 +322,7 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
 
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [dispatch, finishFlowerTransition, openLetter]);
+  }, [dispatch, dispatchGardenSfx, finishFlowerTransition, openLetter]);
 
   useEffect(() => {
     const shouldPlay = started && gardenReady && GARDEN_STATES.has(state);
@@ -328,6 +395,8 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
       if (volumeFrameRef.current !== null) {
         window.cancelAnimationFrame(volumeFrameRef.current);
       }
+      butterflySoundscapeRef.current?.stop();
+      butterflySoundscapeRef.current = null;
       audioRef.current?.pause();
       void audioContextRef.current?.close();
     },
@@ -363,6 +432,17 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
           : EXPERIENCE_AUDIO.fadeInDuration,
       );
     }
+    const context = audioContextRef.current;
+    const sfxBus = sfxGainRef.current;
+    if (context && sfxBus) {
+      setStorySfxMuted(context, sfxBus, nextMuted);
+      if (!nextMuted && butterflyStageRef.current !== null) {
+        butterflySoundscapeRef.current ??= startButterflySoundscape(context, sfxBus);
+        if (butterflyStageRef.current === "forming") {
+          butterflySoundscapeRef.current.intensify();
+        }
+      }
+    }
   };
 
   const onSakuraFadeEnd = (event: ReactTransitionEvent<HTMLDivElement>) => {
@@ -382,6 +462,7 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
       event.target === event.currentTarget &&
       event.animationName === "story-letter-unfold"
     ) {
+      playImmediateSfx("letter-revealed");
       dispatch({ type: "LETTER_OPENED" });
     }
   };
@@ -532,8 +613,8 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
               : !EXPERIENCE_AUDIO.src
                 ? "The soundtrack file has not been added yet"
                 : muted
-                  ? "Unmute background music"
-                  : "Mute background music"
+                  ? "Unmute story sound"
+                  : "Mute story sound"
           }
           aria-pressed={muted}
           title={
@@ -542,8 +623,8 @@ export function ExperienceShell({ chapters }: ExperienceShellProps) {
               : audioUnavailable
                 ? "The soundtrack could not be played"
                 : muted
-                  ? "Turn music on"
-                  : "Mute music"
+                  ? "Turn sound on"
+                  : "Turn sound off"
           }
         >
           {muted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}

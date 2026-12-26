@@ -7,6 +7,7 @@ import { getRabbitEdgeArrowPosition, getRabbitProximityMessage, stepStoryRabbitI
 import { RABBIT_INTERACTION_CONFIG } from '../../../../src/config/rabbitInteractionConfig'
 import {
   getCurvedApproachPoint,
+  getRabbitHopLandingCount,
   getRabbitFinalApproachStartSeconds,
   getRabbitApproachDuration,
   getRabbitStopTarget,
@@ -41,6 +42,11 @@ function setDataVisible(element, visible) {
   if (element.dataset.visible !== value) element.dataset.visible = value
 }
 
+function emitStorySfx(cue) {
+  if (window.parent === window) return
+  window.parent.postMessage({ type: 'story:sfx', cue }, window.location.origin)
+}
+
 /**
  * A procedurally rigged rabbit: body / head / ears / legs / tail are nested pivots animated
  * by a small behaviour state machine: sit, look around, twitch ears, sniff, hop, hide.
@@ -49,6 +55,7 @@ function Rabbit({ seed, t0, interactive = false }) {
   const R = useMemo(() => rng(seed * 31 + 5), [seed])
   const fur = FURS[seed % FURS.length]
   const r = useRef({})
+  const sphereParts = useRef([])
   const ref = (k) => (o) => (r.current[k] = o)
   const st = useMemo(() => {
     const p = PATH.getPointAt(t0), tan = PATH.getTangentAt(t0)
@@ -71,6 +78,7 @@ function Rabbit({ seed, t0, interactive = false }) {
       storyPoint: { x, z }, storyTargetPoint: { x, z }, storyBend: seed % 2 ? 0.9 : -0.9,
       finalApproachStart: new THREE.Vector2(x, z), finalApproachActive: false,
       storyNoticeLift: 0,
+      audioHopStage: 'locating', audioHopCount: 0,
       hopLen: 0.55 + R() * 0.3, pace: 0.42 + R() * 0.12, scale: 1.15 + R() * 0.3, t0,
     }
   }, [seed, t0, R])
@@ -222,10 +230,25 @@ function Rabbit({ seed, t0, interactive = false }) {
       if (wrapper && (previousStage !== sequence.stage || wrapper.dataset.rabbitSequenceStage !== sequence.stage)) {
         wrapper.setAttribute('data-rabbit-sequence-stage', sequence.stage)
       }
+      if (previousStage !== sequence.stage) {
+        if (sequence.stage === 'rabbit-settles' || sequence.stage === 'rabbit-presents-letter') emitStorySfx('rabbit-settle')
+        if (sequence.stage === 'butterflies-emerge') emitStorySfx('butterfly-emerge')
+        if (sequence.stage === 'butterflies-form-text') emitStorySfx('butterfly-forming')
+        if (sequence.stage === 'formation-hold') emitStorySfx('butterfly-complete')
+      }
 
       camera.getWorldDirection(st.visitorForward).setY(0).normalize()
       if (sequence.stage === 'rabbit-approaches') {
         const progress = cinematicFrame.progress * cinematicFrame.progress * (3 - 2 * cinematicFrame.progress)
+        if (st.audioHopStage !== sequence.stage) {
+          st.audioHopStage = sequence.stage
+          st.audioHopCount = 0
+        }
+        const landedHops = getRabbitHopLandingCount(progress)
+        while (st.audioHopCount < landedHops) {
+          emitStorySfx('rabbit-hop')
+          st.audioHopCount += 1
+        }
         getCurvedApproachPoint(
           st.storyStart.x,
           st.storyStart.y,
@@ -253,6 +276,16 @@ function Rabbit({ seed, t0, interactive = false }) {
         st.z = THREE.MathUtils.lerp(st.z, st.storyTarget.y, settle)
       } else if (sequence.stage === 'rabbit-final-approaches' && st.finalApproachActive) {
         camera.getWorldDirection(st.visitorForward).setY(0).normalize()
+        if (st.audioHopStage !== sequence.stage) {
+          st.audioHopStage = sequence.stage
+          st.audioHopCount = 0
+        }
+        const hopProgress = cinematicFrame.progress * cinematicFrame.progress * (3 - 2 * cinematicFrame.progress)
+        const landedHops = getRabbitHopLandingCount(hopProgress)
+        while (st.audioHopCount < landedHops) {
+          emitStorySfx('rabbit-hop')
+          st.audioHopCount += 1
+        }
         getRabbitStopTarget(
           camera.position.x,
           camera.position.z,
@@ -415,9 +448,22 @@ function Rabbit({ seed, t0, interactive = false }) {
     o.legBL.rotation.x = legB
     o.legBR.rotation.x = legB
     o.tail.rotation.x = Math.sin(t * 6 + seed) * 0.08
+    o.root.updateMatrixWorld(true)
+    sphereCounts.fill(0)
+    for (const part of sphereParts.current) {
+      if (!part?.node) continue
+      const mesh = sphereInstances[part.poolIndex]
+      if (!mesh) continue
+      const instanceIndex = sphereCounts[part.poolIndex] ?? 0
+      mesh.setMatrixAt(instanceIndex, part.node.matrixWorld)
+      sphereCounts[part.poolIndex] = instanceIndex + 1
+    }
+    for (const [poolIndex, mesh] of sphereInstances.entries()) {
+      mesh.count = sphereCounts[poolIndex] ?? 0
+      if (mesh.count > 0) mesh.instanceMatrix.needsUpdate = true
+    }
 
     if (interactive && STORY_MODE) {
-      o.root.updateMatrixWorld(true)
       o.root.getWorldPosition(st.rabbitPos)
       const distance = st.rabbitPos.distanceTo(camera.position)
       st.towardRabbit.subVectors(st.rabbitPos, camera.position).setY(0).normalize()
@@ -545,7 +591,44 @@ function Rabbit({ seed, t0, interactive = false }) {
     nose: new THREE.MeshStandardMaterial({ color: '#e5858f', roughness: 0.5 }),
     tail: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1 }),
   }), [fur])
-  const S = (props) => <mesh castShadow {...props}><sphereGeometry args={[1, 16, 12]} /></mesh>
+  const sphereGeometry = useMemo(() => new THREE.SphereGeometry(1, 16, 12), [])
+  const sphereMaterials = useMemo(() => [M.fur, M.belly, M.ear, M.eye, M.glint, M.nose, M.tail], [M])
+  const sphereInstances = useMemo(() => [
+    ...sphereMaterials.map((material) => {
+      const mesh = new THREE.InstancedMesh(sphereGeometry, material, 24)
+      mesh.count = 0
+      mesh.frustumCulled = false
+      return mesh
+    }),
+    (() => {
+      const mesh = new THREE.InstancedMesh(sphereGeometry, M.fur, 24)
+      mesh.count = 0
+      mesh.castShadow = true
+      mesh.frustumCulled = false
+      return mesh
+    })(),
+  ], [M.fur, sphereGeometry, sphereMaterials])
+  const sphereCounts = useMemo(() => new Uint16Array(sphereInstances.length), [sphereInstances.length])
+  let spherePartIndex = 0
+  const S = ({ material, castShadow = false, ...props }) => {
+    const index = spherePartIndex++
+    const materialIndex = sphereMaterials.indexOf(material)
+    const poolIndex = castShadow ? sphereMaterials.length : Math.max(0, materialIndex)
+    return (
+      <group
+        ref={(node) => {
+          sphereParts.current[index] = node ? { node, poolIndex } : null
+        }}
+        {...props}
+      />
+    )
+  }
+
+  useEffect(() => () => {
+    sphereGeometry.dispose()
+    sphereInstances.forEach((mesh) => mesh.dispose())
+    Object.values(M).forEach((material) => material.dispose())
+  }, [M, sphereGeometry, sphereInstances])
 
   return (
     <>
@@ -585,7 +668,7 @@ function Rabbit({ seed, t0, interactive = false }) {
           </group>
         )}
         <group ref={ref('body')} position={[0, 0.02, 0]}>
-          <S material={M.fur} position={[0, 0.17, -0.04]} scale={[0.16, 0.15, 0.21]} />
+          <S material={M.fur} castShadow position={[0, 0.17, -0.04]} scale={[0.16, 0.15, 0.21]} />
           <S material={M.belly} position={[0, 0.14, 0.04]} scale={[0.12, 0.11, 0.14]} />
           <S material={M.fur} position={[0, 0.2, 0.1]} scale={[0.12, 0.13, 0.12]} />
           {/* haunches */}
@@ -629,6 +712,7 @@ function Rabbit({ seed, t0, interactive = false }) {
           </group>
         </group>
       </group>
+      {sphereInstances.map((mesh, index) => <primitive key={`rabbit-sphere-pool-${seed}-${index}`} object={mesh} />)}
     </>
   )
 }

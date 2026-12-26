@@ -1,6 +1,7 @@
 export const FORMATION_PHRASE = "9 12 25 SARHA";
 export const FORMATION_DEPTH_LAYER_COUNT = 4;
 export const FORMATION_MASK_SPACING_PX = 13;
+export const FORMATION_VERTICAL_OFFSET_RATIO = 0.12;
 
 export type FilledMaskSample = { x: number; y: number };
 

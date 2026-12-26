@@ -24,7 +24,7 @@ export const windGLSL = /* glsl */ `
   vec2 pointerPush(vec2 p, float k, float flex) {
     vec2 dv = p - uPointer.xz;
     float d = length(dv);
-    float f = uPointerOn * smoothstep(2.6, 0.0, d);
+    float f = uPointerOn * (1.0 - smoothstep(0.0, 2.6, d));
     return (d > 1e-3 ? dv / d : vec2(0.0)) * f * 0.55 * k * k * flex;
   }
 `

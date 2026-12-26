@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { rng, heightAt } from '../world/terrain'
 import { tod, reel, DUR, CODE } from './tod'
@@ -13,6 +13,7 @@ const HEARTS = [[-1.25, 2.9, 6.6, 0.3, 0], [0.55, 3.55, 7.4, 0.32, 1], [-1.55, 0
 
 /** at night the fireflies gather: small glowing hearts float up, then the words "for you" are written in the air */
 export default function FireflyHearts({ text = 'for you' }) {
+  const pixelRatio = useThree((state) => state.viewport.dpr)
   const { points, geo } = useMemo(() => {
     const N = (MAX_TEXT + HEARTS.length * HEART_PTS) * GHOSTS
     const g = new THREE.BufferGeometry()
@@ -20,7 +21,7 @@ export default function FireflyHearts({ text = 'for you' }) {
     g.setDrawRange(0, 0)
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { uT: { value: 0 }, uNight: tod.uNight, uPx: { value: Math.min(window.devicePixelRatio, 2) }, uR: { value: new THREE.Vector3() } },
+      uniforms: { uT: { value: 0 }, uNight: tod.uNight, uPx: { value: 1 }, uR: { value: new THREE.Vector3() } },
       vertexShader: /* glsl */ `
         uniform float uT, uNight, uPx; uniform vec3 uR;
         attribute vec3 aCenter, aOff, aTime; attribute vec4 aS;   // aS: seeds xyz, w = 0 words / 1 heart ;  aTime: gather start, rise start, ghost index
@@ -54,7 +55,7 @@ export default function FireflyHearts({ text = 'for you' }) {
         varying float vA, vHeart;
         void main(){
           float d = length(gl_PointCoord - 0.5);
-          float core = smoothstep(0.5, 0.0, d); core *= core;
+          float core = 1.0 - smoothstep(0.0, 0.5, d); core *= core;
           vec3 col = mix(vec3(1.0, 0.84, 0.48), vec3(1.0, 0.52, 0.66), vHeart);
           gl_FragColor = vec4(col * core * vA * 9.0, 1.0);
         }`,
@@ -63,6 +64,10 @@ export default function FireflyHearts({ text = 'for you' }) {
     o.frustumCulled = false
     return { points: o, geo: g }
   }, [])
+
+  useEffect(() => {
+    points.material.uniforms.uPx.value = pixelRatio
+  }, [pixelRatio, points])
 
   useEffect(() => {
     let dead = false
