@@ -479,8 +479,8 @@ export function StoryButterflyFormation() {
           />
         </Fragment>
       ))}
-      <instancedMesh ref={bodyRef} args={[bodyGeo, bodyMaterial, count]} frustumCulled={false} />
-      <instancedMesh ref={antennaRef} args={[antennaGeo, antennaMaterial, count * 2]} frustumCulled={false} />
+      <instancedMesh ref={bodyRef} args={[bodyGeo, bodyMaterial, butterflies.length]} frustumCulled={false} />
+      <instancedMesh ref={antennaRef} args={[antennaGeo, antennaMaterial, butterflies.length * 2]} frustumCulled={false} />
     </group>
   )
 }
