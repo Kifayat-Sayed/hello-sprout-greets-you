@@ -83,7 +83,7 @@ export default function World({ quality = 'high' }) {
       <Suspense fallback={null}><PhotoFlowers quality={quality} /></Suspense>
       {!REEL && <Rabbits count={STORY_MODE ? 1 : 9} />}
       {!location.search.includes('nob') && <Butterflies count={q.butterflies} />}
-      {!location.search.includes('nob') && STORY_MODE && <StoryButterflyFormation count={400} />}
+      {!location.search.includes('nob') && STORY_MODE && <StoryButterflyFormation />}
       <Pollen />
       <DriftingPetals />
       <LightRays />

@@ -3,6 +3,12 @@ import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { heightAt, rng, PATH } from '../world/terrain'
 import { live } from '../store'
+import {
+  FORMATION_DEPTH_LAYER_COUNT,
+  FORMATION_MASK_SPACING_PX,
+  FORMATION_PHRASE,
+  sampleFilledGlyphMask,
+} from '../../../../src/config/butterflyTypography'
 
 const STORY_MODE = new URLSearchParams(window.location.search).get('story') === '1'
 
@@ -87,99 +93,96 @@ function wingMaterial(texture) {
   })
 }
 
-const FORMATION_PHRASE = '9 12 25 SARHA'
-const FORMATION_FONT_SIZE = 168
+const FORMATION_FONT_SIZE = 300
 const FORMATION_GLYPH_COUNT = Array.from(FORMATION_PHRASE).filter((character) => character !== ' ').length
 
-function samplePhrasePoints(count) {
+function samplePhrasePoints() {
   const canvas = document.createElement('canvas')
-  canvas.width = 1800
-  canvas.height = 280
+  canvas.width = 3200
+  canvas.height = 520
   const context = canvas.getContext('2d')
-  if (!context) return Array.from({ length: count }, () => ({ x: 0, y: 0, glyphIndex: 0 }))
+  if (!context) return []
 
-  context.font = `600 ${FORMATION_FONT_SIZE}px Georgia, serif`
+  context.font = `900 ${FORMATION_FONT_SIZE}px Arial, sans-serif`
   context.textBaseline = 'alphabetic'
   context.fillStyle = '#ffffff'
   const glyphs = []
   let totalWidth = 0
   for (const character of FORMATION_PHRASE) {
-    const advance = character === ' ' ? 72 : context.measureText(character).width + 13
-    glyphs.push({ character, start: totalWidth, end: totalWidth + advance })
-    totalWidth += advance
+    if (character === ' ') {
+      totalWidth += FORMATION_FONT_SIZE * 0.46
+      continue
+    }
+    const width = context.measureText(character).width
+    glyphs.push({ character, start: totalWidth, width })
+    totalWidth += width + FORMATION_FONT_SIZE * 0.035
   }
+  if (glyphs.length === 0 || totalWidth <= 0 || totalWidth >= canvas.width) return []
+
   const left = (canvas.width - totalWidth) / 2
-  const baseline = 218
+  const baseline = 410
+  const maskTop = 42
+  const maskHeight = 440
   let cursor = left
-  for (const glyph of glyphs) {
-    if (glyph.character !== ' ') context.fillText(glyph.character, cursor, baseline)
-    cursor += glyph.end - glyph.start
+  for (const character of FORMATION_PHRASE) {
+    if (character === ' ') {
+      cursor += FORMATION_FONT_SIZE * 0.46
+      continue
+    }
+    context.fillText(character, cursor, baseline)
+    const glyph = glyphs.find((entry) => entry.character === character && entry.start === cursor - left)
+    cursor += (glyph?.width ?? context.measureText(character).width) + FORMATION_FONT_SIZE * 0.035
   }
 
-  const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
-  const visibleGlyphs = glyphs.filter((glyph) => glyph.character !== ' ')
-  const baseQuota = Math.floor(count / visibleGlyphs.length)
-  const extra = count % visibleGlyphs.length
+  const glyphPositions = []
+  cursor = left
+  for (const character of FORMATION_PHRASE) {
+    if (character === ' ') {
+      cursor += FORMATION_FONT_SIZE * 0.46
+      continue
+    }
+    const glyph = glyphs.find((entry) => entry.start === cursor - left)
+    const glyphWidth = glyph?.width ?? context.measureText(character).width
+    glyphPositions.push({ x: cursor, width: glyphWidth })
+    cursor += glyphWidth + FORMATION_FONT_SIZE * 0.035
+  }
+
   const points = []
+  glyphPositions.forEach((glyph, glyphIndex) => {
+    const cropX = Math.max(0, Math.floor(glyph.x - 3))
+    const cropWidth = Math.min(canvas.width - cropX, Math.ceil(glyph.width + 6))
+    const mask = context.getImageData(cropX, maskTop, cropWidth, maskHeight)
 
-  visibleGlyphs.forEach((glyph, glyphIndex) => {
-    const startX = Math.floor(left + glyph.start)
-    const endX = Math.ceil(left + glyph.end - 13)
-    const candidates = []
-    for (let y = 24; y < 258; y += 5) {
-      for (let x = startX; x < endX; x += 5) {
-        const alphaIndex = (y * canvas.width + x) * 4 + 3
-        if (pixels[alphaIndex] > 64) candidates.push({ x, y })
-      }
-    }
-
-    const quota = baseQuota + (glyphIndex < extra ? 1 : 0)
-    const chosen = []
-    const nearest = new Float32Array(candidates.length)
-    nearest.fill(Number.POSITIVE_INFINITY)
-    let selectedIndex = candidates.findIndex((point) => point.y < baseline - FORMATION_FONT_SIZE * 0.4)
-    if (selectedIndex < 0) selectedIndex = Math.floor(candidates.length / 2)
-
-    for (let selection = 0; selection < quota && candidates.length > 0; selection += 1) {
-      const selected = candidates[selectedIndex]
-      if (!selected) break
-      chosen.push(selected)
-      let nextIndex = 0
-      let farthestDistance = -1
-      for (let candidateIndex = 0; candidateIndex < candidates.length; candidateIndex += 1) {
-        const candidate = candidates[candidateIndex]
-        if (!candidate) continue
-        const dx = candidate.x - selected.x
-        const dy = candidate.y - selected.y
-        const distance = dx * dx + dy * dy
-        if (distance < nearest[candidateIndex]) nearest[candidateIndex] = distance
-        if (nearest[candidateIndex] > farthestDistance) {
-          farthestDistance = nearest[candidateIndex]
-          nextIndex = candidateIndex
-        }
-      }
-      selectedIndex = nextIndex
-    }
-
-    for (const point of chosen) {
-      points.push({
-        x: (point.x - canvas.width / 2) / totalWidth,
-        y: (baseline - point.y - FORMATION_FONT_SIZE * 0.48) / FORMATION_FONT_SIZE,
-        glyphIndex,
+    for (let depthLayer = 0; depthLayer < FORMATION_DEPTH_LAYER_COUNT; depthLayer += 1) {
+      const samples = sampleFilledGlyphMask(mask.data, mask.width, mask.height, {
+        spacing: FORMATION_MASK_SPACING_PX,
+        phaseX: depthLayer / FORMATION_DEPTH_LAYER_COUNT,
+        phaseY: (depthLayer * 0.37) % 1,
+        seed: glyphIndex * 131 + depthLayer * 197 + 1,
       })
+
+      for (const sample of samples) {
+        const pixelX = cropX + sample.x
+        const pixelY = maskTop + sample.y
+        points.push({
+          x: (pixelX - canvas.width / 2) / totalWidth,
+          y: (baseline - pixelY - FORMATION_FONT_SIZE * 0.43) / FORMATION_FONT_SIZE,
+          glyphIndex,
+          depthLayer,
+        })
+      }
     }
   })
 
-  return points.slice(0, count)
+  return points
 }
 
 const clamp01 = (value) => Math.max(0, Math.min(1, value))
 const smoothStep = (value) => value * value * (3 - 2 * value)
 
-function createFormationStates(count, points) {
-  return Array.from({ length: count }, (_, index) => {
+function createFormationStates(points) {
+  return points.map((point, index) => {
     const random = rng(991 + index * 73)
-    const point = points[index] || { x: 0, y: 0, glyphIndex: 0 }
     return {
       random,
       pattern: [1, 2, 4, 5, 1, 2, 4, 5][index % 8] ?? 0,
@@ -189,6 +192,8 @@ function createFormationStates(count, points) {
       normalizedX: point.x,
       normalizedY: point.y,
       glyphIndex: point.glyphIndex,
+      depthLayer: point.depthLayer,
+      instanceIndex: 0,
       start: new THREE.Vector3(),
       staging: new THREE.Vector3(),
       target: new THREE.Vector3(),
@@ -206,7 +211,7 @@ function composeWingMatrix(root, wing, left, angle) {
   return wing.matrix
 }
 
-export function StoryButterflyFormation({ count = 400 }) {
+export function StoryButterflyFormation() {
   const { camera, size } = useThree()
   const rootRef = useRef()
   const bodyRef = useRef()
@@ -223,11 +228,16 @@ export function StoryButterflyFormation({ count = 400 }) {
   const wingRootMatrix = useMemo(() => new THREE.Matrix4(), [])
   const leftMatrix = useMemo(() => new THREE.Matrix4(), [])
   const rightMatrix = useMemo(() => new THREE.Matrix4(), [])
-  const pointMask = useMemo(() => samplePhrasePoints(count), [count])
-  const butterflies = useMemo(() => createFormationStates(count, pointMask), [count, pointMask])
+  const pointMask = useMemo(() => samplePhrasePoints(), [])
+  const butterflies = useMemo(() => createFormationStates(pointMask), [pointMask])
   const groups = useMemo(() => {
     const result = Array.from({ length: PATTERNS.length }, () => [])
-    butterflies.forEach((butterfly, index) => result[butterfly.pattern]?.push(index))
+    butterflies.forEach((butterfly, index) => {
+      const group = result[butterfly.pattern]
+      if (!group) return
+      butterfly.instanceIndex = group.length
+      group.push(index)
+    })
     return result
   }, [butterflies])
   const wingGeo = useMemo(() => wingGeometry(), [])
@@ -253,7 +263,7 @@ export function StoryButterflyFormation({ count = 400 }) {
     messengerA: new THREE.Vector3(),
     messengerB: new THREE.Vector3(),
   }), [])
-  const messengerIndex = Math.floor(count * 0.82)
+  const messengerIndex = Math.floor(butterflies.length * 0.82)
 
   useEffect(() => () => {
     wingGeo.dispose()
@@ -281,7 +291,7 @@ export function StoryButterflyFormation({ count = 400 }) {
       anchor.depth = 22
       const fov = camera instanceof THREE.PerspectiveCamera ? camera.fov : 55
       anchor.viewWidth = 2 * Math.tan((fov * Math.PI) / 360) * anchor.depth * (size.width / Math.max(size.height, 1)) * 0.82
-      anchor.viewHeight = anchor.viewWidth * 0.3
+      anchor.viewHeight = anchor.viewWidth * 0.28
       anchor.center.copy(camera.position).addScaledVector(anchor.forward, anchor.depth).addScaledVector(anchor.up, 4.1)
       anchor.initialized = true
       for (const [index, butterfly] of butterflies.entries()) {
@@ -312,9 +322,11 @@ export function StoryButterflyFormation({ count = 400 }) {
         butterfly.start.set(startX, startHeight, startZ)
         butterfly.position.copy(butterfly.start)
         butterfly.previous.copy(butterfly.start)
+        const centeredLayer = butterfly.depthLayer - (FORMATION_DEPTH_LAYER_COUNT - 1) / 2
         butterfly.target.copy(anchor.center)
           .addScaledVector(anchor.right, butterfly.normalizedX * anchor.viewWidth)
           .addScaledVector(anchor.up, butterfly.normalizedY * anchor.viewHeight)
+          .addScaledVector(anchor.forward, centeredLayer * 0.18)
         butterfly.staging.copy(butterfly.start).lerp(butterfly.target, 0.58)
           .addScaledVector(anchor.up, 1.2 + butterfly.random() * 0.8)
           .addScaledVector(anchor.right, (butterfly.random() - 0.5) * 1.1)
@@ -322,7 +334,8 @@ export function StoryButterflyFormation({ count = 400 }) {
       }
       const wrapper = document.querySelector('[data-scene-wrapper]')
       wrapper?.setAttribute('data-butterfly-formation', FORMATION_PHRASE)
-      wrapper?.setAttribute('data-butterfly-count', String(count))
+      wrapper?.setAttribute('data-butterfly-count', String(butterflies.length))
+      wrapper?.setAttribute('data-butterfly-depth-layers', String(FORMATION_DEPTH_LAYER_COUNT))
     }
 
     if (!anchor.initialized) return
@@ -424,14 +437,8 @@ export function StoryButterflyFormation({ count = 400 }) {
       const rightLocal = composeWingMatrix(wingRootObject, wingObject, false, flap)
       rightMatrix.multiplyMatrices(wingRootMatrix, rightLocal)
 
-      for (let patternIndex = 0; patternIndex < groups.length; patternIndex += 1) {
-        const indices = groups[patternIndex]
-        const localIndex = indices?.indexOf(index) ?? -1
-        if (localIndex < 0) continue
-        leftWingRefs.current[patternIndex]?.setMatrixAt(localIndex, leftMatrix)
-        rightWingRefs.current[patternIndex]?.setMatrixAt(localIndex, rightMatrix)
-        break
-      }
+      leftWingRefs.current[butterfly.pattern]?.setMatrixAt(butterfly.instanceIndex, leftMatrix)
+      rightWingRefs.current[butterfly.pattern]?.setMatrixAt(butterfly.instanceIndex, rightMatrix)
 
       for (const side of [-1, 1]) {
         antennaObject.position.set(side * 0.03, 0.05, 0.2)
