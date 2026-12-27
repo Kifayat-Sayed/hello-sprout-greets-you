@@ -14,6 +14,16 @@ const gardenShaderFiles = [
 ] as const;
 
 describe("Garden rendering stability", () => {
+  it("clips nearby flakes as whole particles without stretching their vertices", async () => {
+    const source = await readFile(resolve(process.cwd(), "scene-source/her-garden/src/world/Atmosphere.jsx"), "utf8");
+    const petals = source.split("export function DriftingPetals")[1]?.split("export function LightRays")[0];
+    expect(petals).toBeDefined();
+    expect(petals).toContain("vCenterDepth = -(viewMatrix * vec4(c, 1.0)).z");
+    expect(petals).toContain("vCenterDepth < uStorySafeDepth) discard");
+    expect(petals).not.toMatch(/mvPosition\.[xyz]\s*=/);
+    expect(petals).toContain("gl_Position = projectionMatrix * mvPosition");
+  });
+
   it("keeps the depth range inside the precision-safe ratio and fog distance", () => {
     expect(GARDEN_RENDER_CONFIG.camera.far / GARDEN_RENDER_CONFIG.camera.near).toBeLessThan(10_000);
     expect(GARDEN_RENDER_CONFIG.camera.far).toBeGreaterThan(230);

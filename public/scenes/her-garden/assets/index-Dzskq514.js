@@ -4372,7 +4372,7 @@ return orthographicDepthToViewZ(depth,cameraNear,cameraFar);
           gl_PointSize = (1.0 + aSeed * 2.2) * uPx * 6.0 / -mv.z * 4.0;
           vA = (0.35 + 0.65 * pow(max(0.5 + 0.5 * sin(uTime * (0.8 + aSeed) + aSeed * 50.0), 0.0), 2.0)) * (1.0 - smoothstep(4.0, 30.0, -mv.z));
           gl_Position = projectionMatrix * mv;
-        }`,fragmentShader:"varying float vA; void main(){ float d = length(gl_PointCoord - 0.5); float a = (1.0 - smoothstep(0.0, 0.5, d)) * vA * 0.55; gl_FragColor = vec4(vec3(1.0, 0.9, 0.55) * a, 1.0); }"}),a=new fc(s,o);return a.frustumCulled=!1,a},[n]);return Ji(({camera:t,viewport:i})=>{yS.uCam.value.copy(t.position),e.material.uniforms.uPx.value=i.dpr}),W.jsx("primitive",{object:e})}function bG({count:n=160}){const e=Z.useMemo(()=>{const t=new Ns(.07,.045,2,1),i=t.attributes.position;for(let d=0;d<i.count;d++)i.setZ(d,Math.abs(i.getX(d))*.4);const r=yi(21),s=new Float32Array(n*4),o=new Float32Array(n*3),a=["#ffd3e4","#ffffff","#f6a8c4","#fff1c0"].map(d=>new Ce(d));for(let d=0;d<n;d++){s.set([r()*30,r()*12,r()*30,r()],d*4);const p=a[d%a.length];o.set([p.r,p.g,p.b],d*3)}const l=new qo().copy(t);l.setAttribute("aSeed",new cn(s,4)),l.setAttribute("aCol",new cn(o,3)),l.instanceCount=n;const u=new Nt({side:ln,uniforms:{...yS,uTime:gi.uTime,uSun:{value:Zo},uStorySafeDepth:{value:TG?4:0}},vertexShader:`uniform vec3 uCam; uniform float uTime; uniform float uStorySafeDepth; attribute vec4 aSeed; attribute vec3 aCol; varying vec3 vCol;
+        }`,fragmentShader:"varying float vA; void main(){ float d = length(gl_PointCoord - 0.5); float a = (1.0 - smoothstep(0.0, 0.5, d)) * vA * 0.55; gl_FragColor = vec4(vec3(1.0, 0.9, 0.55) * a, 1.0); }"}),a=new fc(s,o);return a.frustumCulled=!1,a},[n]);return Ji(({camera:t,viewport:i})=>{yS.uCam.value.copy(t.position),e.material.uniforms.uPx.value=i.dpr}),W.jsx("primitive",{object:e})}function bG({count:n=160}){const e=Z.useMemo(()=>{const t=new Ns(.07,.045,2,1),i=t.attributes.position;for(let d=0;d<i.count;d++)i.setZ(d,Math.abs(i.getX(d))*.4);const r=yi(21),s=new Float32Array(n*4),o=new Float32Array(n*3),a=["#ffd3e4","#ffffff","#f6a8c4","#fff1c0"].map(d=>new Ce(d));for(let d=0;d<n;d++){s.set([r()*30,r()*12,r()*30,r()],d*4);const p=a[d%a.length];o.set([p.r,p.g,p.b],d*3)}const l=new qo().copy(t);l.setAttribute("aSeed",new cn(s,4)),l.setAttribute("aCol",new cn(o,3)),l.instanceCount=n;const u=new Nt({side:ln,uniforms:{...yS,uTime:gi.uTime,uSun:{value:Zo},uStorySafeDepth:{value:TG?4:0}},vertexShader:`uniform vec3 uCam; uniform float uTime; attribute vec4 aSeed; attribute vec3 aCol; varying vec3 vCol; varying float vCenterDepth;
         mat3 rot(vec3 a){ float cx=cos(a.x),sx=sin(a.x),cy=cos(a.y),sy=sin(a.y),cz=cos(a.z),sz=sin(a.z);
           return mat3(cy*cz, cy*sz, -sy, sx*sy*cz-cx*sz, sx*sy*sz+cx*cz, sx*cy, cx*sy*cz+sx*sz, cx*sy*sz-sx*cz, cx*cy); }
         void main(){
@@ -4382,10 +4382,16 @@ return orthographicDepthToViewZ(depth,cameraNear,cameraFar);
           c = mod(c - uCam + vec3(15.0, 2.0, 15.0), vec3(30.0, 12.0, 30.0)) + uCam - vec3(15.0, 2.0, 15.0);
           vec3 p = rot(vec3(t * 1.7 + aSeed.w * 9.0, t * 1.1 + aSeed.w * 4.0, t * 0.7)) * position;
           vCol = aCol * (0.75 + 0.25 * sin(t * 2.0 + aSeed.w * 30.0));
+          // All vertices share the wrapped center's visibility. Moving only
+          // some vertices offscreen stretches a threshold-crossing flake.
+          vCenterDepth = -(viewMatrix * vec4(c, 1.0)).z;
           vec4 mvPosition = viewMatrix * vec4(c + p, 1.0);
-          if (uStorySafeDepth > 0.0 && -mvPosition.z < uStorySafeDepth) mvPosition.x = 10000.0;
           gl_Position = projectionMatrix * mvPosition;
-        }`,fragmentShader:"varying vec3 vCol; void main(){ gl_FragColor = vec4(vCol, 1.0); }"}),h=new en(l,u);return h.frustumCulled=!1,h},[n]);return W.jsx("primitive",{object:e})}function CG(){const n=Z.useMemo(()=>new Nt({transparent:!0,depthWrite:!1,blending:Ga,side:ln,uniforms:{uTime:gi.uTime},vertexShader:"varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",fragmentShader:`uniform float uTime; varying vec2 vUv;
+        }`,fragmentShader:`uniform float uStorySafeDepth; varying vec3 vCol; varying float vCenterDepth;
+        void main(){
+          if (uStorySafeDepth > 0.0 && vCenterDepth < uStorySafeDepth) discard;
+          gl_FragColor = vec4(vCol, 1.0);
+        }`}),h=new en(l,u);return h.frustumCulled=!1,h},[n]);return W.jsx("primitive",{object:e})}function CG(){const n=Z.useMemo(()=>new Nt({transparent:!0,depthWrite:!1,blending:Ga,side:ln,uniforms:{uTime:gi.uTime},vertexShader:"varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",fragmentShader:`uniform float uTime; varying vec2 vUv;
           void main(){
             float band = 0.0;
             for (int i = 0; i < 4; i++) { float f = float(i); band += (1.0 - smoothstep(0.0, 0.08, abs(fract(vUv.x * 1.3 + f * 0.27 + sin(uTime * 0.05 + f) * 0.05) - 0.5))) * (0.5 + 0.5 * sin(uTime * 0.3 + f * 2.0)); }
