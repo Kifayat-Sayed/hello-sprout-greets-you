@@ -11,7 +11,9 @@ describe("supplied story soundtrack", () => {
   it("starts only when the Garden is ready and does not restart during the letter", async () => {
     const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
-    const { container } = render(<ExperienceShell chapters={STORY_CHAPTERS} />);
+    const { container } = render(
+      <ExperienceShell chapters={STORY_CHAPTERS} onEnterMahinoor={() => {}} />,
+    );
     const audio = container.querySelector("audio");
     expect(audio).toHaveAttribute("src", EXPERIENCE_AUDIO.src);
     expect(EXPERIENCE_AUDIO.src).toContain("chalo-door-kahin-lyrics.mp3");

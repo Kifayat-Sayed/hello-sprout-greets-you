@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ExperienceShell } from "@/components/experience-shell";
 import { FINAL_MESSAGE_CONFIG } from "@/config/finalMessageConfig";
+import { PETAL_PORTAL_CONFIG } from "@/config/petalPortalConfig";
 import { STORY_CHAPTERS } from "@/routes/index";
 
 function sendSceneMessage(container: HTMLElement, title: string, type: string) {
@@ -37,8 +38,11 @@ describe("the Sapovnela finale", () => {
     vi.useFakeTimers();
     const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const onEnterMahinoor = vi.fn();
 
-    const { container } = render(<ExperienceShell chapters={STORY_CHAPTERS} />);
+    const { container } = render(
+      <ExperienceShell chapters={STORY_CHAPTERS} onEnterMahinoor={onEnterMahinoor} />,
+    );
     const soundtrack = container.querySelector("audio");
     expect(soundtrack).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Begin the story" }));
@@ -73,6 +77,7 @@ describe("the Sapovnela finale", () => {
     expect(title).not.toHaveClass("is-visible");
     expect(message).not.toHaveClass("is-visible");
     expect(message).toHaveAttribute("aria-hidden", "true");
+    expect(screen.queryByRole("button", { name: "Enter the Petal Portal to MAHINOOR" })).not.toBeInTheDocument();
 
     act(() => vi.advanceTimersByTime(FINAL_MESSAGE_CONFIG.titleDelay));
     expect(title).toHaveClass("is-visible");
@@ -83,5 +88,19 @@ describe("the Sapovnela finale", () => {
     ));
     expect(message).toHaveClass("is-visible");
     expect(message).toHaveAttribute("aria-hidden", "false");
+
+    act(() => vi.advanceTimersByTime(PETAL_PORTAL_CONFIG.revealDelayMs - 1));
+    expect(screen.queryByRole("button", { name: "Enter the Petal Portal to MAHINOOR" })).not.toBeInTheDocument();
+
+    act(() => vi.advanceTimersByTime(1));
+    const portal = screen.getByRole("button", { name: "Enter the Petal Portal to MAHINOOR" });
+    expect(portal).toBeInTheDocument();
+    expect(title).toHaveTextContent("Sapovnela");
+    expect(message).toHaveTextContent(FINAL_MESSAGE_CONFIG.message);
+
+    fireEvent.click(portal);
+    expect(onEnterMahinoor).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(PETAL_PORTAL_CONFIG.navigationTransitionMs));
+    expect(onEnterMahinoor).toHaveBeenCalledTimes(1);
   });
 });

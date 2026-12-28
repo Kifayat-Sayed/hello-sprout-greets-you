@@ -31,7 +31,15 @@ export const STORY_CHAPTERS = [
 ] as const satisfies readonly StoryChapter[];
 
 function StoryPage() {
-  return <ExperienceShell chapters={STORY_CHAPTERS} />;
+  const navigate = Route.useNavigate();
+  return (
+    <ExperienceShell
+      chapters={STORY_CHAPTERS}
+      onEnterMahinoor={() => {
+        void navigate({ to: "/mahinoor" });
+      }}
+    />
+  );
 }
 
 export const Route = createFileRoute("/")({

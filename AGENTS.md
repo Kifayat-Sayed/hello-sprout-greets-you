@@ -33,3 +33,5 @@ Keep the chapter metadata in `src/routes/index.tsx`, its interactive shell in `s
 
 This project embeds 3D worlds built on Three.js and uses the `3d-game` skill. Before any change to a scene, its rendering, or performance, read that skill, even for small fixes. Why: a scene's renderer, object lifecycle, and frame-time limits require 3D-specific checks.
 Keep editable Garden and Flower scene sources in `scene-source/` and their built documents in `public/scenes/`. Why: preserve the original implementations while isolating inactive WebGL contexts.
+
+Keep the MAHINOOR experience isolated at `/mahinoor/`, with its route-specific components, stylesheet and supplied media; the root story must not initialize MAHINOOR. Why: both experiences must remain independently loadable and maintainable.

@@ -14,4 +14,11 @@ describe("App routing", () => {
 
     expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
   });
+
+  it("matches MAHINOOR independently with or without its bookmark-friendly trailing slash", () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+
+    expect(router.matchRoutes("/mahinoor").at(-1)?.routeId).toBe("/mahinoor");
+    expect(router.matchRoutes("/mahinoor/").at(-1)?.routeId).toBe("/mahinoor");
+  });
 });

@@ -6,7 +6,7 @@ import { STORY_CHAPTERS } from "@/routes/index";
 
 describe("guided story shell", () => {
   it("starts with Code Sakura and offers no manual chapter chooser", () => {
-    render(<ExperienceShell chapters={STORY_CHAPTERS} />);
+    render(<ExperienceShell chapters={STORY_CHAPTERS} onEnterMahinoor={() => {}} />);
 
     expect(screen.getByTestId("experience-app")).toHaveAttribute(
       "data-state",

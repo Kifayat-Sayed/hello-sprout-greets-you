@@ -16,7 +16,9 @@ describe("scene lifecycle", () => {
   });
 
   it("keeps the Garden iframe and single audio element when Sakura fades out", () => {
-    const { container } = render(<ExperienceShell chapters={STORY_CHAPTERS} />);
+    const { container } = render(
+      <ExperienceShell chapters={STORY_CHAPTERS} onEnterMahinoor={() => {}} />,
+    );
     const audio = container.querySelector("audio");
     expect(audio).not.toBeNull();
 
@@ -81,7 +83,9 @@ describe("scene lifecycle", () => {
 
   it("retires an outgoing scene if the browser omits the transition-end event", () => {
     vi.useFakeTimers();
-    const { container } = render(<ExperienceShell chapters={STORY_CHAPTERS} />);
+    const { container } = render(
+      <ExperienceShell chapters={STORY_CHAPTERS} onEnterMahinoor={() => {}} />,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Begin the story" }));
 
     const sakura = container.querySelector<HTMLIFrameElement>(
