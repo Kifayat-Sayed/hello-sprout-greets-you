@@ -1,10 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { MahinoorExperience } from "@/components/mahinoor/mahinoor-experience";
-import "@/styles/mahinoor.css";
 
 export const Route = createFileRoute("/mahinoor")({
   head: () => ({
+    links: [{ rel: "stylesheet", href: "/assets/mahinoor.css" }],
     meta: [
       { title: "MAHINOOR — A Little Universe of Music" },
       {

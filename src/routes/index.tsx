@@ -36,7 +36,7 @@ function StoryPage() {
     <ExperienceShell
       chapters={STORY_CHAPTERS}
       onEnterMahinoor={() => {
-        void navigate({ to: "/mahinoor" });
+        void navigate({ to: "/mahinoor/" });
       }}
     />
   );
