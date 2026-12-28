@@ -1,6 +1,7 @@
 export const FINAL_MESSAGE_CONFIG = {
   title: "Sapovnela",
   message: "Write your personal message here.",
+  additionalNote: "",
   showMessage: true,
   titleDelay: 800,
   messageDelay: 1800,

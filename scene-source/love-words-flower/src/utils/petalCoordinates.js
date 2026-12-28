@@ -283,5 +283,6 @@ export function buildFlower(entries, { seed = 11, density = 1 } = {}) {
 
   const attributes = pack(ctx.out, rnd)
   const langs = new Set(ctx.out.map((w) => w.ph.lang))
-  return { attributes, count: ctx.out.length, languages: langs.size, headBase }
+  const renderedEntries = new Set(ctx.out.map((w) => w.ph.id))
+  return { attributes, count: ctx.out.length, languages: langs.size, renderedEntries: renderedEntries.size, headBase }
 }

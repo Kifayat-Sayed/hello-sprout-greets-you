@@ -11,9 +11,9 @@ import { Volume2, VolumeX } from "lucide-react";
 
 import { EXPERIENCE_AUDIO } from "@/config/experienceAudio";
 import { FINAL_MESSAGE_CONFIG } from "@/config/finalMessageConfig";
+import { FlowerFinale } from "@/components/flower-finale";
 import { LETTER_CONFIG } from "@/config/letterConfig";
-import { PETAL_PORTAL_CONFIG } from "@/config/petalPortalConfig";
-import { PetalPortal } from "@/components/petal-portal";
+import { parseFlowerStatistics, type FlowerStatistics } from "@/lib/flower-statistics";
 import {
   createStorySfxBus,
   isStorySfxCue,
@@ -93,7 +93,7 @@ export function ExperienceShell({ chapters, onEnterMahinoor }: ExperienceShellPr
   const [audioUnavailable, setAudioUnavailable] = useState(false);
   const [finalTitleVisible, setFinalTitleVisible] = useState(false);
   const [finalMessageVisible, setFinalMessageVisible] = useState(false);
-  const [petalPortalVisible, setPetalPortalVisible] = useState(false);
+  const [flowerStatistics, setFlowerStatistics] = useState<FlowerStatistics | null>(null);
   const stateRef = useRef<ExperienceState>(EXPERIENCE_STATES.CODE_SAKURA);
   const startedRef = useRef(false);
   const letterPromptReadyRef = useRef(false);
@@ -315,7 +315,10 @@ export function ExperienceShell({ chapters, onEnterMahinoor }: ExperienceShellPr
       }
 
       if (event.source === flowerFrameRef.current?.contentWindow) {
-        if (type === "story:flower-ready") {
+        if (type === "story:flower-statistics") {
+          const statistics = parseFlowerStatistics(event.data);
+          if (statistics) setFlowerStatistics(statistics);
+        } else if (type === "story:flower-ready") {
           flowerReadyRef.current = true;
           finishFlowerTransition();
         } else if (type === "story:flower-complete") {
@@ -375,23 +378,6 @@ export function ExperienceShell({ chapters, onEnterMahinoor }: ExperienceShellPr
       if (messageTimer !== null) window.clearTimeout(messageTimer);
     };
   }, [state]);
-
-  useEffect(() => {
-    if (
-      state !== EXPERIENCE_STATES.COMPLETED ||
-      !finalTitleVisible ||
-      !finalMessageVisible
-    ) {
-      setPetalPortalVisible(false);
-      return;
-    }
-
-    const timer = window.setTimeout(
-      () => setPetalPortalVisible(true),
-      PETAL_PORTAL_CONFIG.revealDelayMs,
-    );
-    return () => window.clearTimeout(timer);
-  }, [finalMessageVisible, finalTitleVisible, state]);
 
   useEffect(() => {
     if (!sakuraLeaving) return;
@@ -737,11 +723,14 @@ export function ExperienceShell({ chapters, onEnterMahinoor }: ExperienceShellPr
               {FINAL_MESSAGE_CONFIG.message}
             </p>
           )}
+          {finalMessageVisible && (
+            <FlowerFinale
+              additionalNote={FINAL_MESSAGE_CONFIG.additionalNote}
+              statistics={flowerStatistics}
+              onEnterMahinoor={onEnterMahinoor}
+            />
+          )}
         </section>
-      )}
-
-      {state === EXPERIENCE_STATES.COMPLETED && petalPortalVisible && (
-        <PetalPortal onEnterMahinoor={onEnterMahinoor} />
       )}
 
       {letterVisible && (

@@ -3,10 +3,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ExperienceShell } from "@/components/experience-shell";
 import { FINAL_MESSAGE_CONFIG } from "@/config/finalMessageConfig";
-import { PETAL_PORTAL_CONFIG } from "@/config/petalPortalConfig";
 import { STORY_CHAPTERS } from "@/routes/index";
 
 function sendSceneMessage(container: HTMLElement, title: string, type: string) {
+  sendScenePayload(container, title, { type });
+}
+
+function sendScenePayload(container: HTMLElement, title: string, data: unknown) {
   const frame = container.querySelector<HTMLIFrameElement>(`iframe[title="${title}"]`);
   expect(frame).not.toBeNull();
   if (!frame) return;
@@ -14,7 +17,7 @@ function sendSceneMessage(container: HTMLElement, title: string, type: string) {
   act(() => {
     window.dispatchEvent(
       new MessageEvent("message", {
-        data: { type },
+          data,
         origin: window.location.origin,
         source: frame.contentWindow,
       }),
@@ -77,7 +80,7 @@ describe("the Sapovnela finale", () => {
     expect(title).not.toHaveClass("is-visible");
     expect(message).not.toHaveClass("is-visible");
     expect(message).toHaveAttribute("aria-hidden", "true");
-    expect(screen.queryByRole("button", { name: "Enter the Petal Portal to MAHINOOR" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("mahinoor-invitation")).not.toBeInTheDocument();
 
     act(() => vi.advanceTimersByTime(FINAL_MESSAGE_CONFIG.titleDelay));
     expect(title).toHaveClass("is-visible");
@@ -89,18 +92,20 @@ describe("the Sapovnela finale", () => {
     expect(message).toHaveClass("is-visible");
     expect(message).toHaveAttribute("aria-hidden", "false");
 
-    act(() => vi.advanceTimersByTime(PETAL_PORTAL_CONFIG.revealDelayMs - 1));
-    expect(screen.queryByRole("button", { name: "Enter the Petal Portal to MAHINOOR" })).not.toBeInTheDocument();
-
-    act(() => vi.advanceTimersByTime(1));
-    const portal = screen.getByRole("button", { name: "Enter the Petal Portal to MAHINOOR" });
-    expect(portal).toBeInTheDocument();
+    sendScenePayload(container, "Love Words Flower", {
+      type: "story:flower-statistics",
+      sourceEntryCount: 117,
+      uniqueExpressionCount: 117,
+      sourceLanguageLabelCount: 117,
+      renderedEntryCount: 117,
+      renderedLanguageLabelCount: 117,
+      renderedSentenceCount: 22_669,
+    });
+    expect(screen.getByTestId("flower-finale")).toBeInTheDocument();
+    expect(screen.getByTestId("flower-finale-statistics")).toHaveTextContent("22,669");
+    expect(screen.queryByTestId("mahinoor-invitation")).not.toBeInTheDocument();
     expect(title).toHaveTextContent("Sapovnela");
     expect(message).toHaveTextContent(FINAL_MESSAGE_CONFIG.message);
-
-    fireEvent.click(portal);
     expect(onEnterMahinoor).not.toHaveBeenCalled();
-    act(() => vi.advanceTimersByTime(PETAL_PORTAL_CONFIG.navigationTransitionMs));
-    expect(onEnterMahinoor).toHaveBeenCalledTimes(1);
   });
 });

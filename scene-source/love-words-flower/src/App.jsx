@@ -21,6 +21,17 @@ export default function App() {
       const t0 = performance.now()
       const flower = buildFlower(atlas.entries, { density: small ? 0.6 : 1 })
       console.info(`[flower] ${flower.count} sentences · ${flower.languages} languages · ${(performance.now() - t0) | 0} ms`)
+      if (STORY_MODE && window.parent !== window) {
+        const sourceStats = {
+          sourceEntryCount: languages.length,
+          uniqueExpressionCount: new Set(languages.map((phrase) => phrase.text.normalize('NFC').toLowerCase().trim().replace(/\s+/g, ' '))).size,
+          sourceLanguageLabelCount: new Set(languages.map((phrase) => phrase.lang)).size,
+          renderedEntryCount: flower.renderedEntries,
+          renderedLanguageLabelCount: flower.languages,
+          renderedSentenceCount: flower.count,
+        }
+        window.parent.postMessage({ type: 'story:flower-statistics', ...sourceStats }, window.location.origin)
+      }
       setData({ atlas, flower })
     })
     const onKey = (e) => (e.key === 'r' || e.key === 'R') && setPlayId((n) => n + 1)
